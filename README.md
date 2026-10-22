@@ -1,5 +1,9 @@
 # rag-golden-eval
 
+[![Results](https://img.shields.io/badge/results-explore%20every%20answer-2f54eb)](https://cy-hyun.github.io/rag-golden-eval/)
+
+**Explore the results:** [every rung and every answer](https://cy-hyun.github.io/rag-golden-eval/), with the gold answer, its evidence quote and the judge's verdict per question. The page reads the committed `results/`; it calls no model.
+
 A question-answering system over recent arXiv papers, built eval-first: the golden set and the scorers came before
 the pipeline, and every retrieval rung is measured with the same harness, prompt, k and models.
 

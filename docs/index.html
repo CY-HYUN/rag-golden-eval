@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rag-golden-eval results</title>
+<meta name="description" content="A RAG system over recent arXiv papers, measured eval-first: every retrieval rung on one frozen 140-question golden set, with every answer and verdict.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f6f7f9; --surface: #ffffff; --sunken: #f9fafb; --fg: #111827; --muted: #5b6472; --faint: #8a93a1;
+    --line: #e5e7eb; --line-strong: #d1d5db;
+    --accent: #2f54eb; --accent-fg: #ffffff; --accent-soft: #eef2ff;
+    --good: #0f7a4d; --good-bg: #e8f6ef; --warn: #8a5300; --warn-bg: #fdf4e2; --bad: #b42318; --bad-bg: #fdeceb;
+    --neutral: #4b5563; --neutral-bg: #f1f2f4; --band: rgba(47, 84, 235, .12);
+    --shadow: 0 1px 2px rgba(17, 24, 39, .04), 0 4px 16px rgba(17, 24, 39, .06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0e1015; --surface: #161922; --sunken: #12151c; --fg: #e8eaf0; --muted: #a0a7b4; --faint: #7a8291;
+      --line: #262a35; --line-strong: #343947;
+      --accent: #8aa4ff; --accent-fg: #0b1230; --accent-soft: #1b2340;
+      --good: #6ad3a2; --good-bg: #12291f; --warn: #f2c063; --warn-bg: #2f2410; --bad: #ff8d84; --bad-bg: #321715;
+      --neutral: #b4bac6; --neutral-bg: #20242e; --band: rgba(138, 164, 255, .16);
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e1015; --surface: #161922; --sunken: #12151c; --fg: #e8eaf0; --muted: #a0a7b4; --faint: #7a8291;
+    --line: #262a35; --line-strong: #343947;
+    --accent: #8aa4ff; --accent-fg: #0b1230; --accent-soft: #1b2340;
+    --good: #6ad3a2; --good-bg: #12291f; --warn: #f2c063; --warn-bg: #2f2410; --bad: #ff8d84; --bad-bg: #321715;
+    --neutral: #b4bac6; --neutral-bg: #20242e; --band: rgba(138, 164, 255, .16);
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+    font: 15.5px/1.6 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; font-feature-settings: "cv11", "tnum"; -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  .topbar { border-bottom: 1px solid var(--line); background: var(--surface); }
+  .topbar-in { max-width: 1180px; margin: 0 auto; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -0.01em; }
+  .brand svg { color: var(--accent); }
+  .topbar a.src { display: inline-flex; align-items: center; gap: 6px; font-size: .88rem; font-weight: 500; color: var(--fg);
+    text-decoration: none; border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 12px; }
+  .topbar a.src:hover { border-color: var(--accent); color: var(--accent); }
+  main { max-width: 1180px; margin: 0 auto; padding: 36px 16px 64px; }
+  header { max-width: 70ch; margin-bottom: 28px; }
+  h1 { font-size: clamp(1.6rem, 1.2rem + 1.4vw, 2.1rem); line-height: 1.2; margin: 0 0 12px; letter-spacing: -0.02em; font-weight: 700; }
+  .lede { margin: 0 0 14px; color: var(--muted); font-size: 1.02rem; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: .86rem; }
+  .facts li { display: inline-flex; align-items: center; gap: 6px; }
+  .facts svg { color: var(--good); flex: none; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 22px; box-shadow: var(--shadow); margin-bottom: 20px; }
+  .panel-title { margin: 0 0 4px; font-size: .78rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+  .panel-sub { margin: 0 0 18px; color: var(--muted); font-size: .92rem; max-width: 80ch; }
+  /* ladder */
+  .ladder { display: grid; gap: 10px; }
+  .rung { display: grid; grid-template-columns: 11rem 1fr 4.2rem 6.6rem; gap: 12px; align-items: center; font-size: .9rem; }
+  .rung-name b { display: block; font-weight: 600; }
+  .rung-name span { color: var(--faint); font-size: .8rem; }
+  .track { position: relative; height: 26px; background: var(--sunken); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .bar { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 5px 0 0 5px; }
+  .bar.R0 { background: var(--faint); } .bar.R4 { background: var(--bad); }
+  .band { position: absolute; top: 0; bottom: 0; background: var(--band); border-left: 1px dashed var(--accent); border-right: 1px dashed var(--accent); }
+  .num { text-align: right; font-weight: 600; }
+  .delta { font-size: .8rem; text-align: right; }
+  .delta.good { color: var(--good); } .delta.bad { color: var(--bad); } .delta.neutral { color: var(--muted); }
+  .axis { display: grid; grid-template-columns: 11rem 1fr 4.2rem 6.6rem; gap: 12px; color: var(--faint); font-size: .75rem; }
+  .axis div:nth-child(2) { display: flex; justify-content: space-between; }
+  @media (max-width: 640px) {
+    .rung, .axis { grid-template-columns: 1fr 3.4rem; }
+    .rung .track { grid-column: 1 / -1; order: 3; } .rung .delta { display: none; } .axis { display: none; }
+  }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; color: var(--muted); font-size: .82rem; }
+  .legend i { display: inline-block; width: 18px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+  .table-wrap { overflow-x: auto; margin-top: 18px; }
+  table { border-collapse: collapse; width: 100%; font-size: .84rem; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--faint); font-weight: 600; font-size: .76rem; }
+  /* explorer */
+  .explorer { display: grid; gap: 18px; }
+  .explorer > * { min-width: 0; }
+  @media (min-width: 960px) { .explorer { grid-template-columns: 22rem 1fr; } }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; }
+  .chip-btn { border: 1px solid var(--line-strong); background: var(--surface); color: var(--fg); padding: 5px 11px; font-size: .82rem; font-weight: 500; }
+  .chip-btn:hover { border-color: var(--accent); }
+  .chip-btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type="search"] { width: 100%; font: inherit; font-size: .9rem; color: var(--fg); background: var(--sunken); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+  .list { max-height: 560px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+  .q { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--fg);
+    padding: 10px 12px; font-size: .86rem; border-radius: 0; }
+  .q:last-child { border-bottom: 0; }
+  .q:hover { background: var(--sunken); }
+  .q[aria-current="true"] { background: var(--accent-soft); }
+  .q .qid { color: var(--faint); font-size: .74rem; display: flex; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+  .q .qtext { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pips { display: inline-flex; gap: 3px; }
+  .pip { width: 9px; height: 9px; border-radius: 2px; }
+  .pip.pass { background: var(--good); } .pip.fail { background: var(--bad); } .pip.none { background: var(--line-strong); }
+  .count { color: var(--faint); font-size: .8rem; margin: 0 0 8px; }
+  .detail h3 { font-size: 1.05rem; line-height: 1.4; margin: 6px 0 12px; }
+  .tag { display: inline-block; font-size: .74rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--neutral-bg); color: var(--neutral); }
+  .gold { background: var(--sunken); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: .9rem; }
+  .gold .lbl { font-size: .74rem; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; }
+  .gold blockquote { margin: 8px 0 0; padding: 0 0 0 12px; border-left: 1px solid var(--line-strong); color: var(--muted); font-size: .86rem; }
+  .answers { display: grid; gap: 10px; }
+  .ans { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .ans-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+  .ans-head b { font-size: .88rem; }
+  .verdicts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; font-size: .76rem; font-weight: 600; padding: 2px 9px; border-radius: 999px; }
+  .good { color: var(--good); background: var(--good-bg); } .warn { color: var(--warn); background: var(--warn-bg); }
+  .bad { color: var(--bad); background: var(--bad-bg); } .neutral { color: var(--neutral); background: var(--neutral-bg); }
+  .ans p { margin: 0; font-size: .88rem; }
+  .why { margin-top: 6px !important; color: var(--muted); font-size: .8rem !important; }
+  .caveats ul { margin: 0; padding-left: 20px; color: var(--muted); font-size: .9rem; }
+  .caveats li { margin: 7px 0; }
+  .caveats b { color: var(--fg); }
+  .status { color: var(--muted); font-size: .88rem; }
+  footer { margin-top: 8px; color: var(--faint); font-size: .84rem; max-width: 80ch; }
+</style>
+</head>
+<body>
+<div class="topbar"><div class="topbar-in">
+  <span class="brand"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>rag-golden-eval</span>
+  <a class="src" href="https://github.com/CY-HYUN/rag-golden-eval"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.29-1.69-1.29-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>Source on GitHub</a>
+</div></div>
+<main>
+  <header>
+    <h1>When the retriever changes, do the answers get better?</h1>
+    <p class="lede">A question-answering system over recent arXiv papers, built eval-first: a frozen golden set and its scorers came before the pipeline, and every retrieval rung was measured with the same harness, prompt, top-k and models. This page reads the committed results; nothing here calls a model.</p>
+    <ul class="facts">
+      <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>150 CC BY 4.0 papers submitted after the generator's knowledge cutoff</li>
+      <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>140 questions, hash committed before the first run</li>
+      <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Run-to-run noise measured on three identical runs</li>
+    </ul>
+  </header>
+
+  <section class="panel" aria-labelledby="ladder-title">
+    <h2 class="panel-title" id="ladder-title">The retrieval ladder</h2>
+    <p class="panel-sub">Grounded answer accuracy (GAA): an answerable question answered correctly and faithfully, or an unanswerable one declined, over all 140 questions. The shaded band is BM25's spread over three identical runs (0.014); a gap inside it is noise.</p>
+    <div class="axis" aria-hidden="true"><div></div><div><span>0</span><span>0.25</span><span>0.5</span><span>0.75</span><span>1</span></div><div style="text-align:right">GAA</div><div style="text-align:right">vs BM25</div></div>
+    <div class="ladder" id="ladder"><p class="status">Loading the committed results…</p></div>
+    <div class="legend"><span><i style="background:var(--band);border:1px dashed var(--accent)"></i>BM25 noise band</span><span>Generator claude-sonnet-5-5, judge claude-opus-5-5 (rubric v1), measured 2026-10-08 at commit c95209c</span></div>
+    <div class="table-wrap"><table id="metrics" aria-label="All metrics per run"></table></div>
+  </section>
+
+  <section class="panel" aria-labelledby="ex-title">
+    <h2 class="panel-title" id="ex-title">Question explorer</h2>
+    <p class="panel-sub">Pick a question to see the gold answer, its evidence quote, and what each rung answered with the judge's verdict. The squares show pass or fail per rung (none, BM25, dense, hybrid, rerank).</p>
+    <div class="explorer">
+      <div>
+        <div class="controls" role="group" aria-label="Question type" id="types"></div>
+        <div class="controls" role="group" aria-label="Show">
+          <button class="chip-btn" data-flip="all" aria-pressed="true">All</button>
+          <button class="chip-btn" data-flip="rerank-hurt" aria-pressed="false">Rerank lost it</button>
+          <button class="chip-btn" data-flip="rerank-won" aria-pressed="false">Rerank won it</button>
+          <button class="chip-btn" data-flip="all-fail" aria-pressed="false">Every rung failed</button>
+        </div>
+        <input type="search" id="search" placeholder="Search questions" aria-label="Search questions">
+        <p class="count" id="count"></p>
+        <div class="list" id="list" role="list"></div>
+      </div>
+      <div class="detail" id="detail" aria-live="polite"><p class="status">Loading…</p></div>
+    </div>
+  </section>
+
+  <section class="panel caveats" aria-labelledby="cav-title">
+    <h2 class="panel-title" id="cav-title">What these numbers do and do not say</h2>
+    <ul>
+      <li><b>The judge is partly calibrated.</b> Against one person on 30 items, its correctness verdicts agreed on 29 (kappa 0.91) and its faithfulness verdicts on 27 (kappa 0.53, below the 0.6 bar), so GAA, which needs both, is not fully calibrated.</li>
+      <li><b>The ranking held under other judges.</b> Re-judged by claude-sonnet-5-5 and claude-haiku-4-5, the order BM25 &gt; hybrid &gt; dense &gt; rerank stayed the same.</li>
+      <li><b>The golden set was drafted by a model</b> and kept only when its quotes were found verbatim and a blind re-answer agreed; it has not been checked question by question by a person.</li>
+      <li><b>Three runs give a rough noise floor, not a confidence interval.</b> The rerank repeat moved GAA by 0.000 but flipped 6 of 140 individual verdicts.</li>
+    </ul>
+  </section>
+  <footer>Data: <code>results/*.jsonl</code>, <code>results/summary.json</code> and <code>data/golden_set_v1.jsonl</code> in the repository, read as committed. The method and every command are in the README.</footer>
+</main>
+
+<script>
+const RAW = "https://raw.githubusercontent.com/CY-HYUN/rag-golden-eval/master/";
+const RUNGS = [["R0", "None", "closed book"], ["R1a", "BM25", "3 runs"], ["R2", "Dense", "bge-small"], ["R3", "Hybrid", "RRF"], ["R4", "Hybrid + rerank", "cross-encoder"]];
+const TYPES = [["all", "All"], ["factoid", "Factoid"], ["multi_hop", "Multi-hop"], ["negation", "Negation"], ["list", "List"], ["unanswerable", "Unanswerable"]];
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+let gold = [], runs = {}, type = "all", flip = "all", current = null;
+
+const jsonl = t => t.trim().split("\n").map(l => JSON.parse(l));
+const getText = async f => { const r = await fetch(RAW + f); if (!r.ok) throw new Error(f + " " + r.status); return r.text(); };
+
+async function boot() {
+  try {
+    // summary.json holds bare NaN for the closed-book run; JSON does not, so read it as null
+    const [summaryText, goldText, ...runTexts] = await Promise.all(
+      ["results/summary.json", "data/golden_set_v1.jsonl", ...RUNGS.map(r => `results/${r[0]}.jsonl`), "results/R1b.jsonl", "results/R1c.jsonl"].map(getText));
+    const summary = JSON.parse(summaryText.replace(/\bNaN\b/g, "null"));
+    gold = jsonl(goldText);
+    RUNGS.forEach(([id], i) => { runs[id] = Object.fromEntries(jsonl(runTexts[i]).map(x => [x.id, x])); });
+    drawLadder(summary.runs);
+    drawTable(summary.runs);
+    drawTypes();
+    renderList();
+    select((gold.find(g => isFlip(g.id, "rerank-hurt")) || gold[0]).id);
+  } catch (e) {
+    $("ladder").replaceChildren(el("p", "status", "Could not load the committed results: " + e.message));
+    $("detail").replaceChildren();
+  }
+}
+
+function drawLadder(s) {
+  const r1 = ["R1a", "R1b", "R1c"].map(k => s[k].GAA), mean = r1.reduce((a, b) => a + b) / 3;
+  const lo = Math.min(...r1), hi = Math.max(...r1);
+  const box = $("ladder"); box.replaceChildren();
+  for (const [id, name, note] of RUNGS) {
+    const gaa = id === "R1a" ? mean : s[id].GAA;
+    const row = el("div", "rung");
+    const nm = el("div", "rung-name"); nm.append(el("b", null, name), el("span", null, note)); row.append(nm);
+    const track = el("div", "track");
+    const band = el("div", "band"); band.style.left = (lo * 100) + "%"; band.style.width = ((hi - lo) * 100) + "%";
+    const bar = el("div", "bar " + id.slice(0, 2)); bar.style.width = (gaa * 100) + "%";
+    track.append(bar, band); row.append(track);
+    row.append(el("div", "num", gaa.toFixed(3) + (id === "R1a" ? "*" : "")));
+    const d = gaa - mean;
+    const within = Math.abs(d) < (hi - lo) + 1e-9 && id !== "R0";
+    const dt = id === "R1a" ? "baseline" : within ? (d >= 0 ? "+" : "") + d.toFixed(3) + " (noise)" : (d >= 0 ? "+" : "") + d.toFixed(3);
+    row.append(el("div", "delta " + (id === "R1a" || within ? "neutral" : d > 0 ? "good" : "bad"), dt));
+    box.append(row);
+  }
+  box.append(el("p", "status", `* BM25 is the mean of three identical runs (${r1.map(x => x.toFixed(3)).join(", ")}).`));
+}
+
+function drawTable(s) {
+  const cols = [["recall@5", "recall@5"], ["mrr@10", "MRR@10"], ["faithfulness", "faithful"], ["correctness", "correct"], ["false_abstention", "false abst."], ["answered", "answered"], ["GAA", "GAA"]];
+  const t = $("metrics"); t.replaceChildren();
+  const head = el("tr"); head.append(el("th", null, "run")); cols.forEach(([, h]) => head.append(el("th", null, h))); t.append(head);
+  for (const id of ["R0", "R1a", "R1b", "R1c", "R2", "R3", "R3-rep", "R4", "R4-rep"]) {
+    if (!s[id]) continue;
+    const tr = el("tr"); tr.append(el("td", null, id));
+    cols.forEach(([k]) => { const v = s[id][k]; tr.append(el("td", null, v == null ? "–" : k === "answered" ? String(v) : Number(v).toFixed(3))); });
+    t.append(tr);
+  }
+}
+
+function drawTypes() {
+  const box = $("types");
+  for (const [k, name] of TYPES) {
+    const n = k === "all" ? gold.length : gold.filter(g => g.type === k).length;
+    const b = el("button", "chip-btn", `${name} ${n}`); b.dataset.type = k; b.setAttribute("aria-pressed", k === type);
+    b.addEventListener("click", () => { type = k; box.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.type === k)); renderList(); });
+    box.append(b);
+  }
+}
+
+const passOf = (id, run) => runs[run]?.[id]?.pass;
+function isFlip(id, kind) {
+  if (kind === "rerank-hurt") return passOf(id, "R1a") && passOf(id, "R3") && !passOf(id, "R4");
+  if (kind === "rerank-won") return !passOf(id, "R3") && passOf(id, "R4");
+  if (kind === "all-fail") return RUNGS.slice(1).every(([r]) => !passOf(id, r));
+  return true;
+}
+
+function renderList() {
+  const q = $("search").value.trim().toLowerCase();
+  const items = gold.filter(g => (type === "all" || g.type === type) && isFlip(g.id, flip) && (!q || g.question.toLowerCase().includes(q)));
+  $("count").textContent = `${items.length} of ${gold.length} questions`;
+  const list = $("list"); list.replaceChildren();
+  for (const g of items) {
+    const b = el("button", "q"); b.setAttribute("role", "listitem"); b.setAttribute("aria-current", g.id === current);
+    const top = el("span", "qid"); top.append(el("span", null, `${g.id} · ${g.type.replace("_", "-")}`));
+    const pips = el("span", "pips");
+    RUNGS.forEach(([r, name]) => { const p = passOf(g.id, r); const d = el("span", "pip " + (p == null ? "none" : p ? "pass" : "fail")); d.title = `${name}: ${p ? "pass" : "fail"}`; pips.append(d); });
+    top.append(pips);
+    b.append(top, el("span", "qtext", g.question));
+    b.addEventListener("click", () => select(g.id));
+    list.append(b);
+  }
+  if (!items.length) list.append(el("p", "count", "No question matches."));
+}
+
+function verdictBadges(x) {
+  const v = el("div", "verdicts");
+  const add = (txt, cls) => v.append(el("span", "badge " + cls, txt));
+  add(x.pass ? "Pass" : "Fail", x.pass ? "good" : "bad");
+  if (x.abstained) add("Declined", "neutral");
+  else {
+    if (x.correct != null) add(x.correct ? "Correct" : "Incorrect", x.correct ? "good" : "bad");
+    if (x.faithful != null) add(x.faithful ? "Faithful" : "Unfaithful", x.faithful ? "good" : "bad");
+  }
+  return v;
+}
+
+function select(id) {
+  current = id;
+  document.querySelectorAll(".q").forEach(b => b.setAttribute("aria-current", b.querySelector(".qid span").textContent.startsWith(id + " ")));
+  const g = gold.find(x => x.id === id), d = $("detail"); d.replaceChildren();
+  d.append(el("span", "tag", g.type.replace("_", "-")), el("h3", null, g.question));
+  const gb = el("div", "gold"); gb.append(el("div", "lbl", g.type === "unanswerable" ? "Expected: decline" : "Gold answer"), el("p", null, g.gold_answer.replace(/^NOT_IN_CONTEXT:\s*/, "")));
+  for (const ev of g.evidence || []) {
+    const bq = el("blockquote"); bq.append(ev.quote + " ");
+    const a = el("a", null, "arXiv " + ev.paper_id); a.href = "https://arxiv.org/abs/" + ev.paper_id; a.target = "_blank"; a.rel = "noopener";
+    bq.append(a); gb.append(bq);
+  }
+  d.append(gb);
+  const box = el("div", "answers");
+  for (const [r, name] of RUNGS) {
+    const x = runs[r][id]; if (!x) continue;
+    const card = el("div", "ans"), head = el("div", "ans-head");
+    head.append(el("b", null, name + (r === "R1a" ? " (run a)" : "")), verdictBadges(x));
+    card.append(head, el("p", null, x.abstained ? "Declined: not in the retrieved passages." : x.answer));
+    const why = (x.judge_why || []).filter(Boolean);
+    if (why.length) card.append(el("p", "why", "Judge: " + why.join(" ")));
+    box.append(card);
+  }
+  d.append(box);
+}
+
+document.querySelectorAll("[data-flip]").forEach(b => b.addEventListener("click", () => {
+  flip = b.dataset.flip; document.querySelectorAll("[data-flip]").forEach(x => x.setAttribute("aria-pressed", x === b)); renderList();
+}));
+$("search").addEventListener("input", renderList);
+boot();
+</script>
+</body>
+</html>
