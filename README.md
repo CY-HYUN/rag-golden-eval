@@ -128,6 +128,12 @@ inside that band, but the totals hide most of the movement: per question, 1 of 1
 flipped (3 gained, 3 lost; 3 abstentions changed), and only 48 (R3) and 57 (R4) of the 140 answer texts were
 identical to the first run.
 
+**Question sampling.** The run-to-run spread above is not the only uncertainty: the set itself is 140 questions. A
+GAA of 0.721 (101 of 140) has a 95% Wilson interval of **0.642 to 0.789**, and R4's 0.593 (83 of 140) has 0.510 to
+0.671 (`rge.harness.wilson`, checked in `rge selftest`). These intervals say how precise each value is on its own.
+They do not decide whether two rungs differ: every rung answers the same 140 questions, so rung differences are
+paired, and they are judged by the noise rule above.
+
 **Judge sensitivity** (`results/judge_sensitivity.md`, 2026-10-10). The same answers re-judged by `claude-sonnet-5-5`
 and `claude-haiku-4-5-20251001` with the same rubric and prompts: the order R1 > R3 > R2 > R4 and the best rung
 (BM25) are the same under all three judges. Sonnet's GAA is 0.004-0.029 below Opus's per run (per-item pass

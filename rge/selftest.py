@@ -5,7 +5,7 @@ import math
 from pydantic import ValidationError
 
 from .common import Evidence, Question, chunk_text, hits, parse_json
-from .harness import cohen_kappa, generation_metrics, retrieval_metrics
+from .harness import cohen_kappa, generation_metrics, retrieval_metrics, wilson
 from .retrieve import rrf
 
 
@@ -51,6 +51,12 @@ def run() -> None:
 
     # po = 3/4, pe = .5*.25 + .5*.75 = .5, kappa = (.75 - .5) / .5 = .5
     assert close(cohen_kappa([True, True, False, False], [True, False, False, False]), 0.5)
+    # Wilson, z = 1.96: 101/140 -> p = .7214, centre .7155, half-width .0735 -> (.6420, .7890);
+    # 0/10 -> centre = half-width = .1387 -> (0, .2775)
+    lo, hi = wilson(101, 140)
+    assert math.isclose(lo, 0.6420, abs_tol=1e-3) and math.isclose(hi, 0.7890, abs_tol=1e-3), (lo, hi)
+    lo, hi = wilson(0, 10)
+    assert close(lo, 0.0) and math.isclose(hi, 0.2775, abs_tol=1e-3), (lo, hi)
     # 1: 1/61 + 1/62 = .032522 · 3: 1/63 + 1/61 = .032266 · 2: 1/62
     assert rrf([1, 2, 3], [3, 1]) == [1, 3, 2]
 

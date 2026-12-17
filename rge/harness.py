@@ -131,6 +131,15 @@ def cohen_kappa(a: list[bool], b: list[bool]) -> float:
     return 1.0 if pe == 1 else (po - pe) / (1 - pe)
 
 
+def wilson(k: int, n: int, z: float = 1.959963984540054) -> tuple[float, float]:
+    """95% Wilson score interval for k passes in n. Covers question sampling only, not judge or run-to-run noise."""
+    if n == 0:
+        return float("nan"), float("nan")
+    p, d = k / n, 1 + z * z / n
+    c, h = (p + z * z / (2 * n)) / d, z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return max(0.0, c - h), min(1.0, c + h)
+
+
 # ---------------------------------------------------------------- the ladder
 
 def check_frozen() -> str:
