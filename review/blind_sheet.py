@@ -2,6 +2,8 @@
 
     python review/blind_sheet.py make    # writes review/human_label_blind.csv: no judge columns
     python review/blind_sheet.py merge   # copies its 1/0 labels into review/judge_calibration.csv
+    python review/blind_sheet.py page [out.html]   # one item per screen with 1/0 buttons, for the unlabelled rows
+    python review/blind_sheet.py fill <labels.csv> # the page's export into the blind copy's empty cells
     python review/blind_sheet.py --selftest
 
 Label each row by the judge's own rubric (rge/harness.py, FAITH_SYSTEM and CORRECT_SYSTEM, v1):
@@ -11,6 +13,7 @@ Label each row by the judge's own rubric (rge/harness.py, FAITH_SYSTEM and CORRE
 Leave a cell empty to skip it. Then `uv run python -m rge calibrate` prints agreement and kappa.
 """
 import csv
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -65,6 +68,71 @@ def merge(review: Path) -> int:
     return n
 
 
+PAGE = """<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>RAG labels</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:1100px;margin:16px auto;padding:0 12px;color:#222}
+.box{border:1px solid #ccc;border-radius:6px;padding:8px 12px;margin:8px 0}pre{white-space:pre-wrap;font:14px/1.45 system-ui}
+#p{max-height:46vh;overflow:auto;background:#fafafa}button{font-size:15px;padding:6px 14px;margin:2px}
+button.on{background:#1f6feb;color:#fff}.k{color:#555;font-size:13px}</style>
+<p class="k">faithful 1 = every factual claim in the answer is in, or follows directly from, the passages.<br>
+correct 1 = the answer states the key facts of the gold answer and contradicts none; all items of a list; a declined answer is 0.</p>
+<div><b id="n"></b> <span class="k" id="t"></span> · labelled <span id="d"></span></div>
+<div class="box"><b>Question</b><pre id="q"></pre></div>
+<div class="box"><b>Answer</b><pre id="a"></pre></div>
+<div class="box"><b>Gold answer</b><pre id="g"></pre></div>
+<div class="box"><b>Passages shown</b><pre id="p"></pre></div>
+<div>faithful <button data-k="f" data-v="1">1</button><button data-k="f" data-v="0">0</button>
+&nbsp; correct <button data-k="c" data-v="1">1</button><button data-k="c" data-v="0">0</button>
+&nbsp; note <input id="note" size="40"></div>
+<p><button id="prev">&larr; prev</button><button id="next">next &rarr;</button>
+<button id="exp">Export CSV</button></p>
+<script>
+const R=__ROWS__, S=JSON.parse(localStorage.getItem("rge_labels")||"{}");let i=0;
+const $=id=>document.getElementById(id), save=()=>localStorage.setItem("rge_labels",JSON.stringify(S));
+function show(){const r=R[i],s=S[r.item]||{};$("n").textContent="item "+r.item+" ("+(i+1)+"/"+R.length+")";
+$("t").textContent=r.type;$("q").textContent=r.question;$("a").textContent=r.answer;$("g").textContent=r.gold_answer;
+$("p").textContent=r.passages_shown;$("p").scrollTop=0;$("note").value=s.note||"";
+document.querySelectorAll("button[data-k]").forEach(b=>b.classList.toggle("on",s[b.dataset.k]===b.dataset.v));
+$("d").textContent=R.filter(x=>S[x.item]&&S[x.item].f&&S[x.item].c).length+"/"+R.length}
+document.querySelectorAll("button[data-k]").forEach(b=>b.onclick=()=>{const s=S[R[i].item]=S[R[i].item]||{};
+s[b.dataset.k]=b.dataset.v;save();show()});
+$("note").oninput=e=>{(S[R[i].item]=S[R[i].item]||{}).note=e.target.value;save()};
+$("prev").onclick=()=>{if(i>0){i--;show()}};$("next").onclick=()=>{if(i<R.length-1){i++;show()}};
+$("exp").onclick=()=>{const q=v=>'"'+String(v||"").replace(/"/g,'""')+'"';
+const csv="item,human_faithful,human_correct,note\\n"+R.map(r=>{const s=S[r.item]||{};return [r.item,s.f,s.c,s.note].map(q).join(",")}).join("\\n");
+const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\\ufeff"+csv],{type:"text/csv"}));
+a.download="rge_labels.csv";a.click()};show();
+</script></html>"""
+
+
+def page(review: Path, out: Path) -> int:
+    """The rows with an empty label, one per screen; the judge's columns are never in the blind copy."""
+    rows = [{c: r[c] for c in SHOWN} for r in read(review / BLIND)
+            if not (r["human_faithful"].strip() and r["human_correct"].strip())]
+    out.write_text(PAGE.replace("__ROWS__", json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")), encoding="utf-8")
+    return len(rows)
+
+
+def fill(review: Path, labels: Path) -> int:
+    """Copies the page's export into the blind copy's empty cells; a cell already labelled is never overwritten."""
+    blind = read(review / BLIND)
+    by_item = {r["item"]: r for r in blind}
+    n = 0
+    for x in read(labels):
+        if x["item"] not in by_item:
+            raise SystemExit(f"item {x['item']} is not in {BLIND}")
+        r = by_item[x["item"]]
+        for k in LABELS:
+            val = x[k].strip()
+            if val not in ("", "0", "1"):
+                raise SystemExit(f"item {x['item']} {k}: {val!r} is not 1, 0 or empty")
+            if val and not r[k].strip():
+                r[k], n = val, n + 1
+        if x["note"].strip() and not r["note"].strip():
+            r["note"] = x["note"].strip()
+    write(review / BLIND, blind, list(blind[0]))
+    return n
+
+
 def selftest() -> None:
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
@@ -95,6 +163,17 @@ def selftest() -> None:
             raise AssertionError("existing blind copy overwritten")
         except SystemExit as e:
             assert "exists" in str(e)
+        b[1]["human_correct"] = ""
+        write(d / BLIND, b, list(b[0]))
+        assert page(d, d / "p.html") == 1  # item 1 is fully labelled, item 2 is not
+        html = (d / "p.html").read_text(encoding="utf-8")
+        assert '"Q2?"' in html and '"Q1?"' not in html and "judge" not in html
+        write(d / "l.csv", [{"item": "1", "human_faithful": "0", "human_correct": "", "note": ""},
+                            {"item": "2", "human_faithful": "1", "human_correct": "1", "note": "x"}],
+              ["item", "human_faithful", "human_correct", "note"])
+        assert fill(d, d / "l.csv") == 2  # item 1 keeps its labelled 1; item 2's two empty cells are filled
+        b = read(d / BLIND)
+        assert (b[0]["human_faithful"], b[1]["human_faithful"], b[1]["human_correct"], b[1]["note"]) == ("1", "1", "1", "x")
     print("selftest ok")
 
 
@@ -104,6 +183,11 @@ if __name__ == "__main__":
         print(f"wrote {REVIEW / BLIND}: {make(REVIEW)} rows, judge columns left out")
     elif cmd == "merge":
         print(f"merged {merge(REVIEW)} labels into {REVIEW / SHEET}")
+    elif cmd == "page":
+        out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(tempfile.gettempdir()) / "rge_label_page.html"
+        print(f"wrote {out}: {page(REVIEW, out)} items to label")
+    elif cmd == "fill" and len(sys.argv) > 2:
+        print(f"filled {fill(REVIEW, Path(sys.argv[2]))} empty cells of {REVIEW / BLIND}")
     elif cmd == "--selftest":
         selftest()
     else:

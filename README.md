@@ -84,6 +84,7 @@ uv run python -m rge judge-sensitivity [model ...]   # re-judge R1a-R4 with othe
 uv run python -m rge calibration-grow 60   # append items 31-60 to the sheet; the same seeded draw keeps items 1-30
 uv run python review/blind_sheet.py make    # review/human_label_blind.csv: the sheet's items without the judge's verdicts
 uv run python review/blind_sheet.py merge   # copy the person's 1/0 labels back into review/judge_calibration.csv
+uv run python review/blind_sheet.py page    # one item per screen with 1/0 buttons; its CSV export goes in with `fill <csv>`
 uv run python -m rge calibrate     # judge vs human agreement, once review/judge_calibration.csv is labelled
 ```
 
@@ -159,8 +160,19 @@ relabelled unfaithful by the person by the rubric's letter (an expansion the pas
 claim); with the first labels agreement was 25 of 30, kappa -0.09. Both raters call about 90% of answers faithful,
 so kappa swings on one or two items. One labeller, so no inter-rater agreement.
 Second round (2026-12-17): `rge calibration-grow 60` drew items 31-60 from the same seeded draw (the first 30 came
-out identical), because a kappa that swings on one or two items needs more of them. They are not labelled yet, so every
-number above is still n = 30. The first round's blind copy is kept as `review/human_label_blind_items1-30.csv`.
+out identical), because a kappa that swings on one or two items needs more of them. No person labelled them (the
+author judged the hours too long), so every human number above is still n = 30. The first round's blind copy is kept
+as `review/human_label_blind_items1-30.csv`.
+
+**Second-model check on items 31-60** (`review/second_model_31-60.csv`, 2026-12-17). Not a human check: another
+vendor's model (OpenAI GPT 6.3 Astra, high reasoning, in a ChatGPT chat; model name as reported by the author) labelled
+the 30 items from a file with the judge's columns left out, by the prompt in `review/second_model_31-60_prompt.md`,
+quoting a passage for every claim (`review/second_model_31-60_review.md`). Against the judge: faithfulness 27 of 30
+(90.0%), kappa 0.53; correctness 28 of 30 (93.3%), kappa 0.76. All five disagreements go one way, the second model
+stricter: faithfulness on items 35 (a passage phrase whose subject is cut off), 39 (a ranking the passages do not state)
+and 58 (an approximate projection stated without its qualifier), correctness on items 40 and 45 (the gold answer's reason, "scatter has no parameters", left out). That is
+the same direction as the person's disagreements in round one. Two models agreeing is not evidence the labels are
+right, so these numbers are not pooled with the human ones.
 
 **Faithfulness rubric v2** (`results/faithfulness_v2.md`, 2026-10-11, `rge rejudge-faith`). One change: the faithfulness
 system prompt now says to check each named item, number and qualifier on its own, that a hedged guess is still a claim,
