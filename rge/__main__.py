@@ -10,6 +10,7 @@
     judge-noise-faith  the v1 faithfulness requests again with the cache off: the judge's own flip rate
     report      print the results table from results/ (no API calls)
     calibrate   agreement and Cohen's kappa of the judge against review/judge_calibration.csv
+    calibration-grow N  append items to review/judge_calibration.csv until it holds N (same seeded draw)
     selftest    metric functions on hand-computed examples
 """
 import sys
@@ -47,6 +48,10 @@ def main() -> int:
     elif cmd == "calibrate":
         from .harness import calibrate
         calibrate()
+    elif cmd == "calibration-grow":
+        from .common import load_golden
+        from .harness import calibration_sheet
+        calibration_sheet(load_golden(), n=int(sys.argv[2]))
     elif cmd == "selftest":
         from .selftest import run
         run()

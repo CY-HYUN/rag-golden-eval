@@ -81,7 +81,8 @@ uv run python -m rge golden        # draft and machine-check the golden set (cac
 uv run python -m rge measure       # the ladder through generation and the judge
 uv run python -m rge repeat        # R3 and R4 once more in a new generation batch: the repeat rows
 uv run python -m rge judge-sensitivity [model ...]   # re-judge R1a-R4 with other judges: results/judge_sensitivity.md
-uv run python review/blind_sheet.py make    # review/human_label_blind.csv: the 30 items without the judge's verdicts
+uv run python -m rge calibration-grow 60   # append items 31-60 to the sheet; the same seeded draw keeps items 1-30
+uv run python review/blind_sheet.py make    # review/human_label_blind.csv: the sheet's items without the judge's verdicts
 uv run python review/blind_sheet.py merge   # copy the person's 1/0 labels back into review/judge_calibration.csv
 uv run python -m rge calibrate     # judge vs human agreement, once review/judge_calibration.csv is labelled
 ```
@@ -157,6 +158,9 @@ faithful and the person did not. Two items (23, 27, the NPE/FMPE expansions) wer
 relabelled unfaithful by the person by the rubric's letter (an expansion the passages do not give is an unsupported
 claim); with the first labels agreement was 25 of 30, kappa -0.09. Both raters call about 90% of answers faithful,
 so kappa swings on one or two items. One labeller, so no inter-rater agreement.
+Second round (2026-12-17): `rge calibration-grow 60` drew items 31-60 from the same seeded draw (the first 30 came
+out identical), because a kappa that swings on one or two items needs more of them. They are not labelled yet, so every
+number above is still n = 30. The first round's blind copy is kept as `review/human_label_blind_items1-30.csv`.
 
 **Faithfulness rubric v2** (`results/faithfulness_v2.md`, 2026-10-11, `rge rejudge-faith`). One change: the faithfulness
 system prompt now says to check each named item, number and qualifier on its own, that a hedged guess is still a claim,

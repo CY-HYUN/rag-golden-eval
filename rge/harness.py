@@ -387,12 +387,9 @@ def judge_noise_faith() -> None:
     print(line)
 
 
-def calibration_sheet(qs, ret) -> None:
-    """30 judged answers, stratified by run and question type (seeded), for CY to label by hand."""
-    path = REVIEW / "judge_calibration.csv"
-    if path.exists():
-        return  # never overwrite labels
-    byq = {q.id: q for q in qs}
+def calibration_draw(n: int) -> list[dict]:
+    """n judged answers, stratified by run and question type (seeded). The draw for a larger n starts with the
+    draw for a smaller one, so the sheet can grow without changing the items already labelled."""
     pool = {}
     for run in RUNS_PLAN[1:]:  # R0 faithfulness is a rule, not a judge call
         for line in (RESULTS / f"{run}.jsonl").read_text(encoding="utf-8").splitlines():
@@ -402,21 +399,35 @@ def calibration_sheet(qs, ret) -> None:
     rng, picked = random.Random(20261008), []
     strata = sorted(pool)
     rng.shuffle(strata)
-    while len(picked) < 30 and any(pool.values()):
+    while len(picked) < n and any(pool.values()):
         for s in strata:
-            if pool[s] and len(picked) < 30:
+            if pool[s] and len(picked) < n:
                 picked.append(pool[s].pop(rng.randrange(len(pool[s]))))
+    return picked
+
+
+def calibration_sheet(qs, ret=None, n: int = 30) -> None:
+    """The sheet CY labels by hand. A larger n on an existing sheet appends items; labels are never overwritten."""
+    path = REVIEW / "judge_calibration.csv"
+    old = list(csv.DictReader(path.open(encoding="utf-8-sig"))) if path.exists() else []
+    if len(old) >= n:
+        return
+    picked = calibration_draw(n)
+    if [(r["run"], r["id"]) for r in picked[:len(old)]] != [(o["run"], o["qid"]) for o in old]:
+        raise SystemExit(f"{path}: its items are not the start of today's draw (results/ changed?); not appending")
+    byq = {q.id: q for q in qs}
     REVIEW.mkdir(exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8-sig") as f:
+    with path.open("a" if old else "w", newline="", encoding="utf-8" if old else "utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow(["item", "run", "qid", "type", "question", "passages_shown", "answer", "gold_answer",
-                    "judge_faithful", "judge_correct", "human_faithful (1/0)", "human_correct (1/0)", "note"])
-        for n, r in enumerate(picked, 1):
+        if not old:
+            w.writerow(["item", "run", "qid", "type", "question", "passages_shown", "answer", "gold_answer",
+                        "judge_faithful", "judge_correct", "human_faithful (1/0)", "human_correct (1/0)", "note"])
+        for i, r in enumerate(picked[len(old):], len(old) + 1):
             q = byq[r["id"]]
             ids = r["retrieved"][:TOP_K_GEN]
-            w.writerow([n, r["run"], q.id, q.type, q.question, passages(ids), r["answer"], q.gold_answer,
+            w.writerow([i, r["run"], q.id, q.type, q.question, passages(ids), r["answer"], q.gold_answer,
                         int(r["faithful"]), int(r["correct"]), "", "", ""])
-    print(f"wrote {path} ({len(picked)} items)")
+    print(f"wrote {path} (items {len(old) + 1}-{len(picked)})")
 
 
 def calibrate() -> None:
