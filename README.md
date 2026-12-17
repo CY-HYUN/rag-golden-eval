@@ -160,11 +160,11 @@ relabelled unfaithful by the person by the rubric's letter (an expansion the pas
 claim); with the first labels agreement was 25 of 30, kappa -0.09. Both raters call about 90% of answers faithful,
 so kappa swings on one or two items. One labeller, so no inter-rater agreement.
 Second round (2026-12-17): `rge calibration-grow 60` drew items 31-60 from the same seeded draw (the first 30 came
-out identical), because a kappa that swings on one or two items needs more of them. No person labelled them (the
-author judged the hours too long), so every human number above is still n = 30. The first round's blind copy is kept
+out identical), because a kappa that swings on one or two items needs more of them. Items 31-60 were labelled by a
+second model (next paragraph); the human numbers above cover items 1-30 (n = 30). The first round's blind copy is kept
 as `review/human_label_blind_items1-30.csv`.
 
-**Second-model check on items 31-60** (`review/second_model_31-60.csv`, 2026-12-17). Not a human check: another
+**Second-model check on items 31-60** (`review/second_model_31-60.csv`, 2026-12-17). Another
 vendor's model (OpenAI GPT 6.3 Astra, high reasoning, in a ChatGPT chat; model name as reported by the author) labelled
 the 30 items from a file with the judge's columns left out, by the prompt in `review/second_model_31-60_prompt.md`,
 quoting a passage for every claim (`review/second_model_31-60_review.md`). Against the judge: faithfulness 27 of 30
