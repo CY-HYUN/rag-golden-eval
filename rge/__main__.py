@@ -9,6 +9,7 @@
     rejudge-faith  re-judge faithfulness of R1a-R4 with rubric v2 (correctness stays v1); results/faithfulness_v2.md
     judge-noise-faith  the v1 faithfulness requests again with the cache off: the judge's own flip rate
     report      print the results table from results/ (no API calls)
+    paired      exact McNemar test between the rungs, on the questions only one of two runs passes (no API calls)
     calibrate   agreement and Cohen's kappa of the judge against review/judge_calibration.csv
     calibration-grow N  append items to review/judge_calibration.csv until it holds N (same seeded draw)
     selftest    metric functions on hand-computed examples
@@ -45,6 +46,9 @@ def main() -> int:
     elif cmd == "report":
         from .harness import report
         report()
+    elif cmd == "paired":
+        from .harness import paired
+        paired()
     elif cmd == "calibrate":
         from .harness import calibrate
         calibrate()

@@ -5,7 +5,7 @@ import math
 from pydantic import ValidationError
 
 from .common import Evidence, Question, chunk_text, hits, parse_json
-from .harness import cohen_kappa, generation_metrics, retrieval_metrics, wilson
+from .harness import cohen_kappa, generation_metrics, paired_p, retrieval_metrics, wilson
 from .retrieve import rrf
 
 
@@ -53,6 +53,7 @@ def run() -> None:
     assert close(cohen_kappa([True, True, False, False], [True, False, False, False]), 0.5)
     # Wilson, z = 1.96: 101/140 -> p = .7214, centre .7155, half-width .0735 -> (.6420, .7890);
     # 0/10 -> centre = half-width = .1387 -> (0, .2775)
+    assert paired_p(0, 0) == paired_p(4, 4) == 1 and paired_p(0, 5) == paired_p(5, 0) == 2 / 32 and paired_p(1, 4) == 12 / 32
     lo, hi = wilson(101, 140)
     assert math.isclose(lo, 0.6420, abs_tol=1e-3) and math.isclose(hi, 0.7890, abs_tol=1e-3), (lo, hi)
     lo, hi = wilson(0, 10)

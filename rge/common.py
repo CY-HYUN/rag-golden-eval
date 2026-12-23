@@ -127,7 +127,7 @@ def _llm_cache() -> dict:
 
 
 def run_batch(reqs: dict[str, dict], tag: str, est_out: int, use_cache: bool) -> dict[str, dict]:
-    """Send {custom_id: params} as one batch, wait, return {custom_id: {"text", "stop", "ok"}}.
+    """Send {custom_id: params} as one batch, wait, return {custom_id: {"text", "stop", "ok", "model"}}.
     use_cache: answers keyed by the hash of the full request (judge and check calls); off for generation,
     whose repeats are the noise measurement. A batch with the same tag and request hash is resumed, not re-sent."""
     cached = _llm_cache() if use_cache else {}
@@ -166,11 +166,14 @@ def run_batch(reqs: dict[str, dict], tag: str, est_out: int, use_cache: bool) ->
         usage["out"] += m.usage.output_tokens
         usage["usd"] += (m.usage.input_tokens * pin + m.usage.output_tokens * pout) / 1e6
         text = "".join(x.text for x in m.content if x.type == "text")
-        got[r.custom_id] = {"text": text, "stop": m.stop_reason, "ok": m.stop_reason == "end_turn"}
+        got[r.custom_id] = {"text": text, "stop": m.stop_reason, "ok": m.stop_reason == "end_turn", "model": m.model}
     (RUNS / bid / "results.jsonl").write_text("".join(json.dumps({"custom_id": k, **v}) + "\n" for k, v in got.items()),
                                               encoding="utf-8", newline="\n")
     (RUNS / bid / "usage.json").write_text(json.dumps(usage), newline="\n")
     print(f"{tag} {bid}: done {usage}")
+    # after the two files above, so that a paid batch stays in spent_usd(), and before the cache, so that it is not reused
+    if other := {(todo[k]["model"], v["model"]) for k, v in got.items() if v.get("model", todo[k]["model"]) != todo[k]["model"]}:
+        raise SystemExit(f"{tag} {bid}: (asked, answered by) {sorted(other)}")
     if use_cache:
         LLM_CACHE.parent.mkdir(exist_ok=True)
         with LLM_CACHE.open("a", encoding="utf-8", newline="\n") as f:

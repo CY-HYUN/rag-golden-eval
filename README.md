@@ -85,6 +85,7 @@ uv run python -m rge calibration-grow 60   # append items 31-60 to the sheet; th
 uv run python review/blind_sheet.py make    # review/human_label_blind.csv: the sheet's items without the judge's verdicts
 uv run python review/blind_sheet.py merge   # copy the person's 1/0 labels back into review/judge_calibration.csv
 uv run python review/blind_sheet.py page    # one item per screen with 1/0 buttons; its CSV export goes in with `fill <csv>`
+uv run python -m rge paired        # which rung differences hold on the same 140 questions (exact McNemar, no API calls)
 uv run python -m rge calibrate     # judge vs human agreement, once review/judge_calibration.csv is labelled
 ```
 
@@ -132,7 +133,20 @@ identical to the first run.
 GAA of 0.721 (101 of 140) has a 95% Wilson interval of **0.642 to 0.789**, and R4's 0.593 (83 of 140) has 0.510 to
 0.671 (`rge.harness.wilson`, checked in `rge selftest`). These intervals say how precise each value is on its own.
 They do not decide whether two rungs differ: every rung answers the same 140 questions, so rung differences are
-paired, and they are judged by the noise rule above.
+paired.
+
+**Paired test** (added 2026-12-23, `rge paired`). For two runs, count the questions that only one of them passes. If
+the runs were equally good, those questions would split like coin flips (exact two-sided McNemar test).
+
+| comparison | only the first passes | only the second passes | p |
+|---|---:|---:|---:|
+| BM25 (R1a / R1b / R1c) vs dense (R2) | 22 / 23 / 23 | 17 / 17 / 16 | 0.522 / 0.430 / 0.337 |
+| BM25 (R1a / R1b / R1c) vs hybrid + rerank (R4) | 26 / 25 / 25 | 9 / 7 / 6 | 0.006 / 0.002 / 0.001 |
+| hybrid (R3) vs hybrid + rerank (R4) | 25 | 7 | 0.002 |
+| the same, repeats (R3-rep vs R4-rep) | 24 | 7 | 0.003 |
+
+The reranker's loss holds up. The dense gap does not: 0.043 is larger than the run-to-run noise, but on 140 questions
+it cannot be told apart from chance. That is not evidence that the two are equal; this set is too small to say.
 
 **Judge sensitivity** (`results/judge_sensitivity.md`, 2026-10-10). The same answers re-judged by `claude-sonnet-5-5`
 and `claude-haiku-4-5-20251001` with the same rubric and prompts: the order R1 > R3 > R2 > R4 and the best rung
@@ -193,7 +207,7 @@ items it was not written from before it replaces them. Spend: $4.49 for v2, $4.2
 
 **Headline.** Best GAA is BM25 at 0.721 (mean of three runs, N = 140, frozen golden set; against one person on 30 items the judge's correctness passes, kappa 0.91,
 and its faithfulness falls short, kappa 0.53, leaning lenient).
-Hybrid ties it (0.721, within noise). Dense alone is 0.043 below, and adding the cross-encoder reranker is 0.129
+Hybrid ties it (0.721, within noise). Dense alone is 0.043 below, a gap the paired test cannot tell from chance (p 0.34 to 0.52), and adding the cross-encoder reranker is 0.129
 below, with recall@5 falling from 0.731 to 0.588. H1 (hybrid + rerank beats BM25) is not supported on this set.
 
 What the numbers do and do not say:

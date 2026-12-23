@@ -140,6 +140,23 @@ def wilson(k: int, n: int, z: float = 1.959963984540054) -> tuple[float, float]:
     return max(0.0, c - h), min(1.0, c + h)
 
 
+def paired_p(only_a: int, only_b: int) -> float:
+    """Exact two-sided McNemar p: how often a fair coin splits the questions that only one run passes at least this unevenly."""
+    n = only_a + only_b
+    return min(1.0, 2 * sum(math.comb(n, i) for i in range(min(only_a, only_b) + 1)) / 2**n)
+
+
+def paired() -> None:
+    """The paired test between rungs, from the per-question passes in results/. No API calls."""
+    pairs = [(a, b) for b in ("R2", "R3", "R4") for a in ("R1a", "R1b", "R1c")] + [("R3", "R4"), ("R3-rep", "R4-rep")]
+    ok = {r: {j["id"]: j["pass"] for j in map(json.loads, (RESULTS / f"{r}.jsonl").read_text(encoding="utf-8").splitlines())}
+          for r in {r for p in pairs for r in p}}
+    print("| first | second | only the first passes | only the second passes | p |\n|---|---|---:|---:|---:|")
+    for a, b in pairs:
+        only_a, only_b = sum(ok[a][q] and not ok[b][q] for q in ok[a]), sum(ok[b][q] and not ok[a][q] for q in ok[a])
+        print(f"| {a} | {b} | {only_a} | {only_b} | {paired_p(only_a, only_b):.3f} |")
+
+
 # ---------------------------------------------------------------- the ladder
 
 def check_frozen() -> str:
