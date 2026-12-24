@@ -6,12 +6,12 @@ Same committed answers, passages, judge (claude-opus-5-5, effort low) and correc
 |---|---:|---:|---:|---:|
 | R1a | 0.979 | 0.958 | 0.714 | 0.707 |
 | R1b | 0.979 | 0.979 | 0.721 | 0.721 |
-| R1c | 0.990 | 0.958 | 0.729 | 0.707 |
-| R2 | 0.989 | 0.945 | 0.679 | 0.657 |
-| R3 | 0.989 | 0.947 | 0.721 | 0.707 |
+| R1c | 0.990 | 0.969 | 0.729 | 0.714 |
+| R2 | 0.989 | 0.956 | 0.679 | 0.664 |
+| R3 | 0.989 | 0.958 | 0.721 | 0.707 |
 | R4 | 0.988 | 0.941 | 0.593 | 0.579 |
 
-Per item, v1 vs v2 on 560 answered (run, question) pairs: match 0.970, v1 faithful 552, v2 faithful 535, flipped to unfaithful 14, flipped to faithful 0; v2 parse failures 3 (counted as not faithful in the GAA columns, as judge failures are in v1).
+Per item, v1 vs v2 on 560 answered (run, question) pairs: match 0.975, v1 faithful 552, v2 faithful 538, flipped to unfaithful 14, flipped to faithful 0; v2 parse failures 0 (counted as not faithful in the GAA columns, as judge failures are in v1).
 
 Against the person on the calibration sheet (n = 30, in-sample for v2): v1 agreement 27/30, kappa 0.53; v2 agreement 28/30, kappa 0.71 (accept at >= 0.6).
 

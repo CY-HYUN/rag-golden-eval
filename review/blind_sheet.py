@@ -48,6 +48,7 @@ def make(review: Path) -> int:
 
 
 def merge(review: Path) -> int:
+    """An empty cell leaves the sheet's label as it is, and a label already in the sheet is never overwritten."""
     sheet = read(review / SHEET)
     blind = {r["item"]: r for r in read(review / BLIND)}
     if set(blind) != {r["item"] for r in sheet}:
@@ -55,15 +56,19 @@ def merge(review: Path) -> int:
     n = 0
     for r in sheet:
         b = blind[r["item"]]
-        if b["question"] != r["question"]:
-            raise SystemExit(f"item {r['item']}: question differs; the blind copy is from another sheet")
+        for c in SHOWN:
+            if b[c] != r[c]:
+                raise SystemExit(f"item {r['item']}: {c} differs; the blind copy is from another sheet")
         for k, v in LABELS.items():
             val = b[k].strip()
             if val not in ("", "0", "1"):
                 raise SystemExit(f"item {r['item']} {k}: {val!r} is not 1, 0 or empty")
-            r[v] = val
+            if val and r[v].strip() not in ("", val):
+                raise SystemExit(f"item {r['item']} {k}: the sheet says {r[v]}, the blind copy {val}; "
+                                 "to relabel, empty the sheet's cell first")
+            r[v] = val or r[v]
             n += val != ""
-        r["note"] = b["note"]
+        r["note"] = b["note"] or r["note"]
     write(review / SHEET, sheet, list(sheet[0]))
     return n
 
@@ -138,8 +143,8 @@ def selftest() -> None:
         d = Path(d)
         cols = ["item", "run", "qid", "type", "question", "passages_shown", "answer", "gold_answer",
                 "judge_faithful", "judge_correct", "human_faithful (1/0)", "human_correct (1/0)", "note"]
-        rows = [dict(zip(cols, [str(i), "R1a", f"q{i}", "factoid", f"Q{i}?", "P", "A", "G", "1", "1", "", "", ""]))
-                for i in (1, 2)]
+        rows = [dict(zip(cols, [str(i), "R1a", f"q{i}", "factoid", f"Q{i}?", "P", "A", "G", f, c, "", "", ""]))
+                for i, f, c in ((1, "1", "0"), (2, "0", "1"))]
         write(d / SHEET, rows, cols)
         assert make(d) == 2
         header = (d / BLIND).read_text(encoding="utf-8-sig").splitlines()[0]
@@ -150,7 +155,19 @@ def selftest() -> None:
         assert merge(d) == 2
         s = read(d / SHEET)
         assert (s[0]["human_faithful (1/0)"], s[0]["human_correct (1/0)"], s[1]["human_correct (1/0)"]) == ("1", "0", "")
-        assert s[0]["judge_faithful"] == "1"  # judge columns untouched
+        assert [(r["judge_faithful"], r["judge_correct"]) for r in s] == [("1", "0"), ("0", "1")]  # judge columns untouched
+        done = (d / SHEET).read_bytes()
+        for change, why in (({"answer": "B"}, "answer differs"), ({"passages_shown": "P2"}, "passages_shown differs"),
+                            ({"human_correct": "1"}, "the sheet says 0")):
+            write(d / BLIND, [{**b[0], **change}, b[1]], list(b[0]))
+            try:
+                merge(d)
+                raise AssertionError(f"{change} accepted")
+            except SystemExit as e:
+                assert why in str(e), e
+            assert (d / SHEET).read_bytes() == done
+        write(d / BLIND, [{**b[0], "human_correct": ""}, b[1]], list(b[0]))
+        assert merge(d) == 1 and (d / SHEET).read_bytes() == done  # an empty cell is skipped, it erases nothing
         b[1]["human_correct"] = "yes"
         write(d / BLIND, b, list(b[0]))
         try:

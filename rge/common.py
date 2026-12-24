@@ -184,13 +184,14 @@ def run_batch(reqs: dict[str, dict], tag: str, est_out: int, use_cache: bool) ->
 
 
 def parse_json(text: str) -> dict | None:
-    """The first JSON object in a reply (code fences allowed), or None. None is a recorded failure, never a pass."""
-    s = text.find("{")
-    e = text.rfind("}")
-    if s < 0 or e < s:
-        return None
-    try:
-        v = json.loads(text[s:e + 1])
-    except json.JSONDecodeError:
-        return None
-    return v if isinstance(v, dict) else None
+    """The last complete JSON object in a reply, or None. Code fences, prose and braces that are not JSON (z_{u,c})
+    may surround it. The last one, because a judge that corrects itself ends with the verdict it stands by. None is a
+    recorded failure, never a pass."""
+    found, at = None, text.find("{")
+    while at >= 0:
+        try:
+            found, end = json.JSONDecoder().raw_decode(text, at)
+        except json.JSONDecodeError:
+            end = at + 1
+        at = text.find("{", end)
+    return found

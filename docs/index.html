@@ -180,7 +180,7 @@
     <h2 class="panel-title" id="cav-title">What these numbers do and do not say</h2>
     <ul>
       <li><b>The judge is partly calibrated.</b> Against one person on 30 items, its correctness verdicts agreed on 29 (kappa 0.91) and its faithfulness verdicts on 27 (kappa 0.53, below the 0.6 bar), so GAA, which needs both, is not fully calibrated.</li>
-      <li><b>The ranking held under other judges.</b> Re-judged by claude-sonnet-5-5 and claude-haiku-4-5, the order BM25 &gt; hybrid &gt; dense &gt; rerank stayed the same.</li>
+      <li><b>Other judges move the top, not the bottom.</b> BM25 and hybrid tie under claude-opus-5-5. Re-judged by claude-sonnet-5-5 and claude-haiku-4-5, BM25 is ahead of hybrid by 0.012 and 0.007, less than the noise band. Dense is third and rerank last under all three.</li>
       <li><b>The golden set was drafted by a model</b> and kept only when its quotes were found verbatim and a blind re-answer agreed; it has not been checked question by question by a person.</li>
       <li><b>Reranking loses because the evidence leaves the top 5.</b> It pushed the gold evidence out on 23 of the 119 answerable questions and pulled it in on 6 (<code>rge evidence</code>). Why this reranker ranks those passages low is not tested.</li>
       <li><b>Three runs give a rough noise floor, not a confidence interval.</b> The rerank repeat moved GAA by 0.000 but flipped 6 of 140 individual verdicts.</li>
@@ -202,10 +202,9 @@ const getText = async f => { const r = await fetch(RAW + f); if (!r.ok) throw ne
 
 async function boot() {
   try {
-    // summary.json holds bare NaN for the closed-book run; JSON does not, so read it as null
     const [summaryText, goldText, ...runTexts] = await Promise.all(
       ["results/summary.json", "data/golden_set_v1.jsonl", ...RUNGS.map(r => `results/${r[0]}.jsonl`), "results/R1b.jsonl", "results/R1c.jsonl"].map(getText));
-    const summary = JSON.parse(summaryText.replace(/\bNaN\b/g, "null"));
+    const summary = JSON.parse(summaryText);
     gold = jsonl(goldText);
     [...RUNGS.map(r => r[0]), "R1b", "R1c"].forEach((id, i) => { runs[id] = Object.fromEntries(jsonl(runTexts[i]).map(x => [x.id, x])); });
     drawLadder(summary.runs);
@@ -286,7 +285,7 @@ function drawTypes() {
 
 const passOf = (id, run) => runs[run]?.[id]?.pass;
 function isFlip(id, kind) {
-  if (kind === "rerank-hurt") return passOf(id, "R1a") && passOf(id, "R3") && !passOf(id, "R4");
+  if (kind === "rerank-hurt") return passOf(id, "R3") && !passOf(id, "R4");
   if (kind === "rerank-won") return !passOf(id, "R3") && passOf(id, "R4");
   if (kind === "all-fail") return RUNGS.slice(1).every(([r]) => !passOf(id, r));
   return true;

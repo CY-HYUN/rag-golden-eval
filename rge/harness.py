@@ -8,8 +8,8 @@ import math
 import random
 import subprocess
 
-from .common import (GEN_MODEL, GOLDEN, JUDGE_MODEL, RESULTS, REVIEW, ROOT, TOP_K_GEN, Question, chunks, hits,
-                     load_golden, params, parse_json, run_batch, sha256)
+from .common import (EMB_MODEL, EMB_REV, GEN_MODEL, GOLDEN, JUDGE_MODEL, RERANK_MODEL, RERANK_REV, RESULTS, REVIEW,
+                     ROOT, TOP_K_GEN, Question, chunks, hits, key_of, load_golden, params, parse_json, run_batch, sha256)
 
 ABSTAIN = "NOT_IN_CONTEXT"
 GEN_SYSTEM = (
@@ -75,6 +75,11 @@ def abstained(text: str) -> bool:
     return text.strip().startswith(ABSTAIN)
 
 
+def verdict(reply: dict) -> dict | None:
+    """The judge's JSON object, or None (a judge failure) when the reply did not end normally or does not parse."""
+    return parse_json(reply["text"]) if reply["ok"] else None
+
+
 # ---------------------------------------------------------------- metrics (pure functions; see selftest)
 
 def retrieval_metrics(ranked: list[list[int]], golds: list[list], k_list=(5, 10), cs: list[dict] | None = None) -> dict:
@@ -109,7 +114,7 @@ def generation_metrics(qs: list[Question], recs: dict[str, dict]) -> dict:
     ans = [q for q in qs if q.type != "unanswerable"]
     una = [q for q in qs if q.type == "unanswerable"]
     answered = [q for q in qs if recs[q.id]["gen_ok"] and not recs[q.id]["abstained"]]
-    pct = lambda n, d: n / d if d else float("nan")
+    pct = lambda n, d: n / d if d else None  # nothing to count: no number (null in summary.json, "-" in the tables)
     return {
         "N": len(qs), "answered": len(answered),
         "faithfulness": pct(sum(recs[q.id]["faithful"] is True for q in answered), len(answered)),
@@ -123,12 +128,24 @@ def generation_metrics(qs: list[Question], recs: dict[str, dict]) -> dict:
     }
 
 
+def cell(v: float | None) -> str:
+    return "-" if v is None else f"{v:.3f}"
+
+
 def cohen_kappa(a: list[bool], b: list[bool]) -> float:
+    """nan when both raters give every item the same one label: chance agreement is 1 and kappa is 0/0."""
     n = len(a)
     po = sum(x == y for x, y in zip(a, b)) / n
     pa, pb = sum(a) / n, sum(b) / n
     pe = pa * pb + (1 - pa) * (1 - pb)
-    return 1.0 if pe == 1 else (po - pe) / (1 - pe)
+    return float("nan") if pe == 1 else (po - pe) / (1 - pe)
+
+
+def ranking(gaa: dict[str, float]) -> str:
+    """The rungs best first, with " = " between equal GAAs (rounded, since the R1 mean carries a float error)."""
+    v = {r: round(x, 9) for r, x in gaa.items()}
+    order = sorted(v, key=lambda r: -v[r])
+    return order[0] + "".join((" = " if v[a] == v[b] else " > ") + b for a, b in zip(order, order[1:]))
 
 
 def wilson(k: int, n: int, z: float = 1.959963984540054) -> tuple[float, float]:
@@ -164,7 +181,7 @@ def evidence_pieces(evidence: list, ranked: list[int], cs: list[dict]) -> int:
 
 def evidence() -> None:
     """What reranking did to the gold evidence in the top 5, from the files in results/. No API calls."""
-    cs, ret = chunks(), json.loads((RESULTS / "retrieval.json").read_text(encoding="utf-8"))
+    cs, ret = chunks(), retrieve_all(load_golden())
     ok = {r: {j["id"]: j["pass"] for j in map(json.loads, (RESULTS / f"{r}.jsonl").read_text(encoding="utf-8").splitlines())}
           for r in ("R3", "R4")}
     asked = {q.id: len(q.evidence) for q in load_golden() if q.evidence}
@@ -199,12 +216,19 @@ def check_frozen() -> str:
 
 
 def retrieve_all(qs: list[Question]) -> dict[str, dict[str, list[int]]]:
-    from .retrieve import RUNGS
+    """The top 10 of every rung per question, from results/retrieval.json when it was made from the same questions,
+    chunks and settings. A change to the retrieval code itself does not show in that hash: delete the file after one."""
+    from . import retrieve as r
     path = RESULTS / "retrieval.json"
+    inputs = key_of({"questions": [[q.id, q.question] for q in qs], "chunks": [[c["id"], c["text"]] for c in chunks()],
+                     "settings": [r.RRF_K, r.FUSE_DEPTH, r.RERANK_DEPTH, r.BGE_QUERY, EMB_MODEL, EMB_REV, RERANK_MODEL, RERANK_REV]})
     if path.exists():
-        return json.loads(path.read_text())
-    out = {r: {q.id: f(q.question, 10) for q in qs} for r, f in RUNGS.items()}
-    path.write_text(json.dumps(out), newline="\n")
+        out = json.loads(path.read_text())
+        if out.pop("inputs", None) != inputs:
+            raise SystemExit(f"{path}: made from other questions, chunks or settings; delete it to retrieve again")
+        return out
+    out = {rung: {q.id: f(q.question, 10) for q in qs} for rung, f in r.RUNGS.items()}
+    path.write_text(json.dumps({"inputs": inputs, **out}), newline="\n")
     return out
 
 
@@ -236,8 +260,8 @@ def score_run(qs, run, gens, judged, ret) -> dict[str, dict]:
         if rec["gen_ok"] and not rec["abstained"]:
             fr = judged[f"{run}__{q.id}__f"] if run != "R0" else None
             cr = judged[f"{run}__{q.id}__c"]
-            fv = parse_json(fr["text"]) if fr else {"faithful": False}  # R0: no passages, see judge_all
-            cv = parse_json(cr["text"])
+            fv = verdict(fr) if fr else {"faithful": False}  # R0: no passages, see judge_all
+            cv = verdict(cr)
             rec["faithful"] = fv.get("faithful") if fv else None
             rec["correct"] = cv.get("correct") if cv else None
             rec["judge_error"] = not isinstance(rec["faithful"], bool) or not isinstance(rec["correct"], bool)
@@ -276,7 +300,7 @@ def measure(runs: list[str] = RUNS_PLAN, gen_tag: str = "generate-v1", suffix: s
         m["batches"] = sorted({gens[f"{run}__{q.id}"].get("batch", "") for q in qs} - {""})
         summary["runs"][run + suffix] = m
     summary["judge_batches"] = sorted(set(summary.get("judge_batches", [])) | {v.get("batch", "") for v in judged.values()} - {""})
-    path.write_text(json.dumps(summary, indent=1), newline="\n")
+    path.write_text(json.dumps(summary, indent=1, allow_nan=False), newline="\n")
     calibration_sheet(qs, ret)
     report()
 
@@ -315,7 +339,7 @@ def judge_sensitivity(models: list[str] = JUDGE_ALT) -> None:
                                     "only_opus": sum(x and not y for x, y in zip(a, b)), "only_alt": sum(y and not x for x, y in zip(a, b))}
     rungs = {"R1": ("R1a", "R1b", "R1c"), "R2": ("R2",), "R3": ("R3",), "R4": ("R4",)}
     gaa = {m: {r: sum(metrics[m][x]["GAA"] for x in xs) / len(xs) for r, xs in rungs.items()} for m in metrics}
-    order = {m: sorted(gaa[m], key=lambda r: -gaa[m][r]) for m in gaa}
+    order = {m: ranking(gaa[m]) for m in gaa}
     short = lambda m: m.split("-")[1]
     lines = [f"# Judge sensitivity (measured 2026-10-10)", "",
              f"Same answers (results/R*.jsonl from the 2026-10-08 measurement), same rubric {RUBRIC_VERSION} and prompts, "
@@ -329,7 +353,7 @@ def judge_sensitivity(models: list[str] = JUDGE_ALT) -> None:
     lines += ["", "Faithfulness / correctness over answered questions, and judge parse failures:", "",
               "| run | " + " | ".join(short(m) for m in metrics) + " |", "|---|" + "---|" * len(metrics)]
     for run in runs:
-        lines.append(f"| {run} | " + " | ".join(f"{metrics[m][run]['faithfulness']:.3f} / {metrics[m][run]['correctness']:.3f} "
+        lines.append(f"| {run} | " + " | ".join(f"{cell(metrics[m][run]['faithfulness'])} / {cell(metrics[m][run]['correctness'])} "
                                               f"({metrics[m][run]['judge_failures']} fail)" for m in metrics) + " |")
     lines += ["", "## Agreement with the Opus judge", "",
               f"Per-item verdicts on the {len(answered)} answered (run, question) pairs pooled over R1a-R4. A judge failure "
@@ -344,7 +368,7 @@ def judge_sensitivity(models: list[str] = JUDGE_ALT) -> None:
     lines += ["", "## Ranking of the rungs (GAA, R1 = mean of the three runs)", "",
               "| judge | order | best | R1 | R2 | R3 | R4 |", "|---|---|---|---:|---:|---:|---:|"]
     for m in gaa:
-        lines.append(f"| {short(m)} | {' > '.join(order[m])} | {order[m][0]} | " + " | ".join(f"{gaa[m][r]:.3f}" for r in rungs) + " |")
+        lines.append(f"| {short(m)} | {order[m]} | {order[m].split(' > ')[0]} | " + " | ".join(f"{gaa[m][r]:.3f}" for r in rungs) + " |")
     lines += ["", f"Batches: " + "; ".join(f"{short(m)} {', '.join(b)}" for m, b in batches.items()) + ".",
               "Spend per batch: runs/<batch>/usage.json (gitignored); the totals are in the README."]
     (RESULTS / "judge_sensitivity.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
@@ -380,7 +404,7 @@ def rejudge_faith() -> None:
         for qid, r in base[run].items():
             rec = dict(r)
             if r["gen_ok"] and not r["abstained"]:
-                v = parse_json(judged[f"{run}__{qid}__f"]["text"]) or {}
+                v = verdict(judged[f"{run}__{qid}__f"]) or {}
                 rec["faithful"] = v.get("faithful") if isinstance(v.get("faithful"), bool) else None
                 rows.append({"run": run, "id": qid, "type": r["type"], "v1": r["faithful"], "v2": rec["faithful"],
                              "unsupported_v2": v.get("unsupported", "")})
@@ -402,7 +426,7 @@ def rejudge_faith() -> None:
              "the 30-item sheet showed three lenient misses, so agreement on those 30 is in-sample, not a held-out test.", "",
              "| run | faithfulness v1 | faithfulness v2 | GAA v1 | GAA v2 |", "|---|---:|---:|---:|---:|"]
     for run, (m1, m2) in per_run.items():
-        lines.append(f"| {run} | {m1['faithfulness']:.3f} | {m2['faithfulness']:.3f} | {m1['GAA']:.3f} | {m2['GAA']:.3f} |")
+        lines.append(f"| {run} | {cell(m1['faithfulness'])} | {cell(m2['faithfulness'])} | {m1['GAA']:.3f} | {m2['GAA']:.3f} |")
     lines += ["", f"Per item, v1 vs v2 on {len(rows)} answered (run, question) pairs: match {sum(x == y for x, y in zip(a, b)) / len(a):.3f}, "
               f"v1 faithful {sum(a)}, v2 faithful {sum(b)}, flipped to unfaithful {sum(x['v1'] is True and x['v2'] is False for x in real)}, "
               f"flipped to faithful {sum(x['v1'] is not True and x['v2'] is True for x in real)}; v2 parse failures "
@@ -411,7 +435,10 @@ def rejudge_faith() -> None:
               f"v1 agreement {sum(c[0] == c[2] for c in cal)}/{len(cal)}, kappa {cohen_kappa([c[0] for c in cal], h):.2f}; "
               f"v2 agreement {sum(c[1] == c[2] for c in cal)}/{len(cal)}, kappa {cohen_kappa([c[1] for c in cal], h):.2f} (accept at >= 0.6).",
               "", "Spend: runs/<batch>/usage.json for the judge-faith-v2 batch (gitignored); total in the README."]
-    (RESULTS / "faithfulness_v2.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    path = RESULTS / "faithfulness_v2.md"  # the noise floor line comes from judge_noise_faith, a paid run: keep it
+    old = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    lines += [x for l in old if l.startswith("Noise floor") for x in ("", l)]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     with (RESULTS / "faithfulness_v2.jsonl").open("w", encoding="utf-8", newline="\n") as f:
         f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in rows)
     print("\n".join(lines))
@@ -429,7 +456,7 @@ def judge_noise_faith() -> None:
             for run in runs for qid, r in base[run].items() if r["gen_ok"] and not r["abstained"]}
     judged = run_batch(reqs, "judge-faith-v1-rep", est_out=600, use_cache=False)
     pairs = [(base[k.split("__")[0]][k.split("__")[1]]["faithful"] is True,
-              (parse_json(v["text"]) or {}).get("faithful") is True) for k, v in judged.items()]
+              (verdict(v) or {}).get("faithful") is True) for k, v in judged.items()]
     line = (f"Noise floor (v1 judged again, cache off, {len(pairs)} pairs): match {sum(a == b for a, b in pairs) / len(pairs):.3f}, "
             f"flipped to unfaithful {sum(a and not b for a, b in pairs)}, flipped to faithful {sum(b and not a for a, b in pairs)}.")
     with (RESULTS / "faithfulness_v2.md").open("a", encoding="utf-8", newline="\n") as f:
@@ -490,7 +517,9 @@ def calibrate() -> None:
             continue
         j, h = zip(*lab)
         agree = sum(a == b for a, b in lab) / len(lab)
-        print(f"{name}: n={len(lab)} agreement {agree:.1%} kappa {cohen_kappa(list(j), list(h)):.2f} (accept at >= 0.6)")
+        kappa = cohen_kappa(list(j), list(h))
+        print(f"{name}: n={len(lab)} agreement {agree:.1%} kappa "
+              + ("undefined, every label is the same" if math.isnan(kappa) else f"{kappa:.2f} (accept at >= 0.6)"))
 
 
 # ---------------------------------------------------------------- report
@@ -509,7 +538,7 @@ def report() -> None:
     print("|" + "---|" * (len(cols) + 2))
     for r in [k for p in RUNS_PLAN for k in [p] + sorted(x for x in runs if x.startswith(p + "-"))]:  # repeats after their original
         m = runs[r]
-        cells = [("-" if c not in m else f"{m[c]:.3f}" if isinstance(m[c], float) else str(m[c])) for c in cols]
+        cells = [str(m[c]) if isinstance(m.get(c), int) else cell(m.get(c)) for c in cols]
         d = m["GAA"] - r1["GAA"]
         tag = "" if r.startswith("R1") else f"{d:+.3f}" + (" (within noise)" if abs(d) <= noise["GAA"] else "")
         if "-" in r:

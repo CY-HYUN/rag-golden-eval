@@ -9,8 +9,8 @@
   "R0": {
    "N": 140,
    "answered": 0,
-   "faithfulness": NaN,
-   "correctness": NaN,
+   "faithfulness": null,
+   "correctness": null,
    "correct_any_grounding": 0.0,
    "abstention_acc": 1.0,
    "false_abstention": 1.0,

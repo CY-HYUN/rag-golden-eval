@@ -213,7 +213,7 @@
 {"run": "R1c", "id": "g022", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R1c", "id": "g023", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R1c", "id": "g027", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
-{"run": "R1c", "id": "g028", "type": "factoid", "v1": true, "v2": null, "unsupported_v2": ""}
+{"run": "R1c", "id": "g028", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R1c", "id": "g029", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R1c", "id": "g031", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R1c", "id": "g032", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
@@ -331,7 +331,7 @@
 {"run": "R2", "id": "g059", "type": "multi_hop", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R2", "id": "g060", "type": "multi_hop", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R2", "id": "g061", "type": "multi_hop", "v1": true, "v2": true, "unsupported_v2": ""}
-{"run": "R2", "id": "g062", "type": "multi_hop", "v1": true, "v2": null, "unsupported_v2": ""}
+{"run": "R2", "id": "g062", "type": "multi_hop", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R2", "id": "g063", "type": "multi_hop", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R2", "id": "g064", "type": "multi_hop", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R2", "id": "g065", "type": "multi_hop", "v1": true, "v2": true, "unsupported_v2": ""}
@@ -384,7 +384,7 @@
 {"run": "R3", "id": "g005", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R3", "id": "g007", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R3", "id": "g008", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
-{"run": "R3", "id": "g009", "type": "factoid", "v1": true, "v2": null, "unsupported_v2": ""}
+{"run": "R3", "id": "g009", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R3", "id": "g011", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R3", "id": "g012", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}
 {"run": "R3", "id": "g013", "type": "factoid", "v1": true, "v2": true, "unsupported_v2": ""}

@@ -1,11 +1,12 @@
-"""Hand-computed checks of the metric code. Runs offline in a second; every expected value is worked out in the
+"""Hand-computed checks of the metric code. Runs offline in a few seconds; every expected value is worked out in the
 comments, not computed by the code under test."""
 import math
 
 from pydantic import ValidationError
 
-from .common import Evidence, Question, chunk_text, hits, parse_json
-from .harness import cohen_kappa, evidence_pieces, generation_metrics, paired_p, retrieval_metrics, wilson
+from .common import Evidence, Question, chunk_text, hits, load_golden, parse_json
+from .harness import (cohen_kappa, evidence_pieces, generation_metrics, paired_p, ranking, retrieval_metrics,
+                      retrieve_all, score_run, wilson)
 from .retrieve import rrf
 
 
@@ -52,9 +53,21 @@ def run() -> None:
     assert close(g["faithfulness"], 1 / 4) and close(g["correctness"], 3 / 4), g  # a,b,e,f answered
     assert close(g["abstention_acc"], 1 / 2) and close(g["false_abstention"], 0) and g["gen_failures"] == 1, g
     assert g["judge_failures"] == 1, g
+    g = generation_metrics([qs[0]], {"a": rec(True, True, None, None)})  # nothing answered: 0/0 is no number
+    assert g["faithfulness"] is None and g["correctness"] is None and g["false_abstention"] == 1, g
+
+    # both verdicts say true, but the faithfulness reply was cut at the token limit: a judge failure, never a pass
+    reply = lambda text, ok=True: {"text": text, "ok": ok, "stop": "end_turn" if ok else "max_tokens"}
+    one = lambda ok: score_run([qs[0]], "R1a", {"R1a__a": reply("A")}, {"R1a__a__f": reply('{"faithful": true}', ok),
+                               "R1a__a__c": reply('{"correct": true}')}, {"R1": {"a": [0]}})["a"]
+    assert one(True)["pass"] and not one(True)["judge_error"]
+    assert not one(False)["pass"] and one(False)["judge_error"] and one(False)["faithful"] is None
 
     # po = 3/4, pe = .5*.25 + .5*.75 = .5, kappa = (.75 - .5) / .5 = .5
     assert close(cohen_kappa([True, True, False, False], [True, False, False, False]), 0.5)
+    assert math.isnan(cohen_kappa([True, True], [True, True]))  # pe = 1: 0/0, not perfect agreement
+    # passes of 140: R1 100, 101 and 102 (mean 101), R3 101
+    assert ranking({"R1": (100 / 140 + 101 / 140 + 102 / 140) / 3, "R2": 95 / 140, "R3": 101 / 140, "R4": 83 / 140}) == "R1 = R3 > R2 > R4"
     # Wilson, z = 1.96: 101/140 -> p = .7214, centre .7155, half-width .0735 -> (.6420, .7890);
     # 0/10 -> centre = half-width = .1387 -> (0, .2775)
     assert paired_p(0, 0) == paired_p(4, 4) == 1 and paired_p(0, 5) == paired_p(5, 0) == 2 / 32 and paired_p(1, 4) == 12 / 32
@@ -71,6 +84,16 @@ def run() -> None:
     assert all(text[c["start"]:c["end"]] == c["text"] for c in ch) and ch[-1]["text"].split()[-1] == "w499"
 
     assert parse_json('```json\n{"a": 1}\n```') == {"a": 1} and parse_json("no json") is None and parse_json("[1]") is None
+    assert parse_json('{"a": 1} for z_{u,c}') == parse_json('for z_{u,c}: {"a": 1}') == {"a": 1}  # braces that are not JSON
+    assert parse_json('{"a": 0} Actually, no: {"a": 1}') == {"a": 1} and parse_json('{"a": "x""}') is None
+
+    golden = load_golden()  # the committed top-10 lists serve the committed questions and no others
+    assert len(retrieve_all(golden)["R1"][golden[0].id]) == 10
+    try:
+        retrieve_all([golden[0].model_copy(update={"question": golden[1].question})] + golden[1:])
+        raise AssertionError("lists of another question reused")
+    except SystemExit as e:
+        assert "retrieval.json" in str(e)
     try:
         Question.model_validate({**q("z", "factoid").model_dump(), "extra": 1})
         raise AssertionError("unknown field accepted")
