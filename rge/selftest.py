@@ -5,7 +5,7 @@ import math
 from pydantic import ValidationError
 
 from .common import Evidence, Question, chunk_text, hits, parse_json
-from .harness import cohen_kappa, generation_metrics, paired_p, retrieval_metrics, wilson
+from .harness import cohen_kappa, evidence_pieces, generation_metrics, paired_p, retrieval_metrics, wilson
 from .retrieve import rrf
 
 
@@ -31,6 +31,10 @@ def run() -> None:
     assert close(m["recall@1"], 1 / 3) and close(m["recall@5"], 2 / 3), m
     assert close(m["mrr@10"], (0.5 + 1 + 0) / 3), m
     assert close(m["ndcg@10"], (0.63093 + 0.91972 + 0) / 3), m
+
+    # spans Q2 asks for: c3 and c2 in the top 5 -> 2; only c3 -> 1; c2 at rank 6 is outside; two chunks on one span count once
+    assert [evidence_pieces(golds[1], r, cs) for r in ([3, 0, 2], [3, 0], [3, 0, 1, 0, 1, 2], [])] == [2, 1, 1, 0]
+    assert evidence_pieces(golds[0], [0, 1], cs) == 1
 
     def q(i, t):
         return Question(id=i, type=t, question="?", gold_answer="g", evidence=[] if t == "unanswerable" else [ev("A", 0, 5)],

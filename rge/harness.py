@@ -157,6 +157,30 @@ def paired() -> None:
         print(f"| {a} | {b} | {only_a} | {only_b} | {paired_p(only_a, only_b):.3f} |")
 
 
+def evidence_pieces(evidence: list, ranked: list[int], cs: list[dict]) -> int:
+    """How many of a question's gold evidence spans the chunks shown to the generator (the top 5) cover."""
+    return sum(any(hits(cs[c], ev) for c in ranked[:TOP_K_GEN]) for ev in evidence)
+
+
+def evidence() -> None:
+    """What reranking did to the gold evidence in the top 5, from the files in results/. No API calls."""
+    cs, ret = chunks(), json.loads((RESULTS / "retrieval.json").read_text(encoding="utf-8"))
+    ok = {r: {j["id"]: j["pass"] for j in map(json.loads, (RESULTS / f"{r}.jsonl").read_text(encoding="utf-8").splitlines())}
+          for r in ("R3", "R4")}
+    asked = {q.id: len(q.evidence) for q in load_golden() if q.evidence}
+    before, after = ({q.id: evidence_pieces(q.evidence, ret[r][q.id], cs) for q in load_golden() if q.evidence} for r in ("R3", "R4"))
+    print(f"{len(asked)} answerable questions, hybrid (R3) -> hybrid + rerank (R4), gold evidence in the top {TOP_K_GEN}")
+    print(f"some evidence before, none after: {sum(before[i] > 0 == after[i] for i in asked)}")
+    print(f"none before, some after:          {sum(before[i] == 0 < after[i] for i in asked)}")
+    lost = [i for i in ok["R3"] if ok["R3"][i] and not ok["R4"][i]]
+    b, a = {i: before.get(i, 0) for i in lost}, {i: after.get(i, 0) for i in lost}
+    part = [i for i in lost if 0 < a[i] < b[i]]
+    print(f"\n{len(lost)} questions pass with R3 and fail with R4. Of these, reranking left")
+    print(f"no evidence, where there was some: {sum(b[i] > 0 == a[i] for i in lost)}")
+    print(f"only part of the evidence:         {len(part)} (evidence spans the question asks for: {[asked[i] for i in part]})")
+    print(f"as much evidence as before, or more: {sum(a[i] >= b[i] for i in lost)}")
+
+
 # ---------------------------------------------------------------- the ladder
 
 def check_frozen() -> str:

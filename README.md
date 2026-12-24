@@ -86,6 +86,7 @@ uv run python review/blind_sheet.py make    # review/human_label_blind.csv: the 
 uv run python review/blind_sheet.py merge   # copy the person's 1/0 labels back into review/judge_calibration.csv
 uv run python review/blind_sheet.py page    # one item per screen with 1/0 buttons; its CSV export goes in with `fill <csv>`
 uv run python -m rge paired        # which rung differences hold on the same 140 questions (exact McNemar, no API calls)
+uv run python -m rge evidence      # how often reranking pushed the gold evidence out of the top 5 (no API calls)
 uv run python -m rge calibrate     # judge vs human agreement, once review/judge_calibration.csv is labelled
 ```
 
@@ -217,10 +218,12 @@ What the numbers do and do not say:
   (H2), but R0 tells nothing about how much the model knows: its GAA of 0.150 is exactly the unanswerable share.
 - **Abstention accuracy is 1.000 everywhere and carries no signal**: unanswerable questions were kept only when this
   generator, shown BM25 and dense passages, abstained (see Limits).
-- **Rerank hurts here; why is not yet known.** The reranker's order is not inverted (checked on a toy pair and on
-  gold passages), so the drop is real ranking behaviour of an MS MARCO cross-encoder on paper text, re-scoring only
-  the top 20. One candidate cause: every question names its method or system, which gives BM25 an exact-match
-  anchor. Neither is tested yet; per the design doc, the per-question error analysis happens once, after this table.
+- **Rerank hurts here because it pushes the evidence out of the top 5** (`rge evidence`, added 2026-12-24). On the 119
+  answerable questions, hybrid had some gold evidence in the top 5 and the reranked list had none in 23 cases; the
+  reverse happened in 6. Of the 25 questions that hybrid passes and hybrid + rerank fails, 17 lost all their evidence,
+  5 lost one of the two spans they ask for, and 3 had as much as before. The order is not inverted by a bug (checked on
+  a toy pair and on gold passages). Why this MS MARCO cross-encoder ranks these passages low is not tested. One
+  candidate: every question names its method or system, which gives BM25 an exact-match anchor.
 
 Spend (Message Batches prices, read 2026-10-08 from platform.claude.com/docs/en/about-claude/pricing): 6.12 M input
 and 0.34 M output tokens, **$11.92** in total ($3.54 building the golden set, $8.38 measuring). The 2026-10-10 runs
