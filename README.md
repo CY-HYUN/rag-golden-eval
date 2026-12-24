@@ -58,10 +58,13 @@ abstention.
 - correctness: the judge, shown the gold answer, finds the answer consistent. Denominator: answered questions.
 - abstention accuracy: abstained / unanswerable questions. False abstention: abstained / answerable questions.
 - **GAA (grounded answer accuracy)**: answerable and (correct and faithful), or unanswerable and abstained, divided
-  by **all N questions**. A failed generation or an unparseable judge reply counts as a failure, never as a pass
-  and never as an exclusion; the counts are in the table.
+  by **all N questions**. A failed generation, or a judge reply that was cut off or does not parse, counts as a
+  failure, never as a pass and never as an exclusion; the counts are in the table.
 
-Judge replies are cached by the hash of the full request (`cache/llm.jsonl`), so re-running costs nothing.
+Judge replies are cached by the hash of the full request (`cache/llm.jsonl`), so a judge request that was answered once
+is not paid for again: `judge-sensitivity` and `rejudge-faith` rebuild their tables from the committed cache without an
+API call. Generation is never cached, because its repeats are the noise measurement. On a fresh clone `measure` sends all
+980 generation requests again, and new answers need new judge calls; the first measurement cost $8.38.
 
 ## Run it
 
@@ -81,17 +84,35 @@ uv run python -m rge golden        # draft and machine-check the golden set (cac
 uv run python -m rge measure       # the ladder through generation and the judge
 uv run python -m rge repeat        # R3 and R4 once more in a new generation batch: the repeat rows
 uv run python -m rge judge-sensitivity [model ...]   # re-judge R1a-R4 with other judges: results/judge_sensitivity.md
-uv run python -m rge calibration-grow 60   # append items 31-60 to the sheet; the same seeded draw keeps items 1-30
-uv run python review/blind_sheet.py make    # review/human_label_blind.csv: the sheet's items without the judge's verdicts
-uv run python review/blind_sheet.py merge   # copy the person's 1/0 labels back into review/judge_calibration.csv
-uv run python review/blind_sheet.py page    # one item per screen with 1/0 buttons; its CSV export goes in with `fill <csv>`
 uv run python -m rge paired        # which rung differences hold on the same 140 questions (exact McNemar, no API calls)
 uv run python -m rge evidence      # how often reranking pushed the gold evidence out of the top 5 (no API calls)
-uv run python -m rge calibrate     # judge vs human agreement, once review/judge_calibration.csv is labelled
+uv run python -m rge calibrate     # judge vs human agreement on the labelled items of review/judge_calibration.csv
 ```
 
 Every LLM stage checks the cumulative spend in `runs/*/usage.json` plus its own estimate against a $60 budget
 (`RGE_BUDGET_USD`) before it sends anything, and stops if it would go over.
+
+`results/retrieval.json` holds the top 10 of every rung with a hash of the questions, the chunks and the retrieval
+settings. A command that needs those lists stops when the hash differs; delete the file to retrieve again (also after a
+change to the retrieval code, which the hash does not cover).
+
+The committed calibration sheet has 60 items, and items 31-60 have no person's label yet. To label them:
+
+```
+uv run python review/blind_sheet.py page         # the unlabelled items of review/human_label_blind.csv, one per screen with 1/0 buttons
+uv run python review/blind_sheet.py fill <csv>   # the page's CSV export into the empty cells of the blind copy
+uv run python review/blind_sheet.py merge        # the labels into review/judge_calibration.csv; one already there is never overwritten
+uv run python -m rge calibrate
+```
+
+For a longer sheet, merge first, then grow it and make a new blind copy. `make` does not overwrite an existing copy, so
+the old one has to go; the new one takes its labels from the sheet.
+
+```
+uv run python -m rge calibration-grow 90         # append items 61-90; the same seeded draw keeps items 1-60
+rm review/human_label_blind.csv
+uv run python review/blind_sheet.py make         # the sheet's items without the judge's verdicts
+```
 
 ## Results
 
@@ -106,7 +127,7 @@ were answers identical to the first run and came from the cache): `results/R3-re
 **Judge partly calibrated**: faithfulness, correctness and GAA below come from `claude-opus-5-5` with rubric v1.
 Against one person on 30 items (see "Human check" below), its correctness verdicts pass the 0.6 kappa threshold (29 of 30,
 kappa 0.91) and its faithfulness verdicts do not (27 of 30, kappa 0.53), so GAA, which needs both, is not fully calibrated. Two cheaper judges re-scored the same answers on 2026-10-10 (`rge judge-sensitivity`,
-`results/judge_sensitivity.md`); the ranking held, see "Judge sensitivity" below.
+`results/judge_sensitivity.md`): dense stayed third and rerank last, see "Judge sensitivity" below.
 
 | run | recall@5 | recall@10 | MRR@10 | nDCG@10 | faithfulness | correctness | abstention acc. | false abstention | GAA | GAA vs R1 mean |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -149,14 +170,20 @@ the runs were equally good, those questions would split like coin flips (exact t
 The reranker's loss holds up. The dense gap does not: 0.043 is larger than the run-to-run noise, but on 140 questions
 it cannot be told apart from chance. That is not evidence that the two are equal; this set is too small to say.
 
-**Judge sensitivity** (`results/judge_sensitivity.md`, 2026-10-10). The same answers re-judged by `claude-sonnet-5-5`
-and `claude-haiku-4-5-20251001` with the same rubric and prompts: the order R1 > R3 > R2 > R4 and the best rung
-(BM25) are the same under all three judges. Sonnet's GAA is 0.004-0.029 below Opus's per run (per-item pass
-verdicts: 94.8% exact match, Cohen's kappa 0.84; correctness kappa 0.95). Haiku's is 0.043-0.065 below (pass
-87.1%, kappa 0.64), mostly by calling unfaithful what Opus accepts, plus 1-4 unparseable replies per run, which
-count as failures. Kappa on faithfulness is low for both (0.22, -0.03) because Opus marks 98.6% of answers faithful,
-so there is little left to agree on beyond the base rate. None of this says which judge is right; only the human
-sheet can.
+**Judge sensitivity** (`results/judge_sensitivity.md`, 2026-10-10, corrected 2026-12-24). The same answers re-judged by
+`claude-sonnet-5-5` and `claude-haiku-4-5-20251001` with the same rubric and prompts. Under Opus BM25 and hybrid tie
+(R1 = R3 > R2 > R4). Under the other two BM25 is ahead of hybrid (R1 > R3 > R2 > R4), by 0.012 with Sonnet and 0.007 with
+Haiku, both less than the 0.014 noise. Dense is third and rerank last under all three judges. Sonnet's GAA per run is
+between 0.014 below and 0.014 above Opus's (per-item pass verdicts: 96.8% exact match, Cohen's kappa 0.89; correctness
+kappa 0.95). Haiku's is 0.036-0.057 below (pass 87.9%, kappa 0.65): of the 55 answers that pass with Opus and fail with
+Haiku, Haiku calls 31 incorrect, 17 unfaithful and 7 both. Kappa on faithfulness is low for both (0.37, -0.02) because
+Opus marks 98.6% of answers faithful, so there is little left to agree on beyond the base rate. None of this says which
+judge is right; only the human sheet can.
+The correction: the parser used to drop a valid verdict when the reply also held braces that are not JSON, such as
+z_{u,c}, and counted it as a judge failure. That was 13 Sonnet and 14 Haiku replies here and 3 in the rubric v2 run below,
+all of them "faithful"; none of the Opus verdicts behind the results table was affected. The tables were rebuilt from the
+cached replies. One Haiku reply is still not JSON and counts as a failure. Two Haiku replies give a verdict and then
+correct it; the last one counts.
 
 **Second LLM pass on the calibration sheet** (`review/assistant_check.csv`, 2026-10-10). Not a human check: Claude
 Opus 5.5 in an interactive session read the 30 items of `review/judge_calibration.csv` against the rubric, with the
@@ -199,9 +226,9 @@ right, so these numbers are not pooled with the human ones.
 system prompt now says to check each named item, number and qualifier on its own, that a hedged guess is still a claim,
 that a statement about what the passages say must be true of them, and that expanding an acronym is a claim. Same
 answers, passages, judge, effort and correctness verdicts as v1. On the 560 answered R1a-R4 pairs, 14 verdicts flipped
-from faithful to unfaithful and none the other way; 3 v2 replies did not parse and count as not faithful, as judge
-failures do in v1. Noise floor: the v1 requests sent again with the cache off flipped 3 of 560, all to unfaithful,
-with no parse failures (`rge judge-noise-faith`). GAA moves by 0.000 to 0.022 per run and the order of the rungs holds.
+from faithful to unfaithful and none the other way; every v2 reply parses. Noise floor: the v1 requests sent again with
+the cache off flipped 3 of 560, all to unfaithful, with no parse failures (`rge judge-noise-faith`). GAA falls by 0.000 to
+0.014 per run; dense stays third and rerank last.
 Against the person, v2 agrees on 28 of 30 (kappa 0.71, above 0.6), but v2 was written after seeing that sheet's three
 lenient misses, so this is in-sample, not a held-out test. The headline numbers stay on v1; v2 needs fresh labels on
 items it was not written from before it replaces them. Spend: $4.49 for v2, $4.28 for the noise run.
