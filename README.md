@@ -94,14 +94,14 @@ Every LLM stage checks the cumulative spend in `runs/*/usage.json` plus its own 
 
 `results/retrieval.json` holds the top 10 of every rung with a hash of the questions, the chunks and the retrieval
 settings. A command that needs those lists stops when the hash differs; delete the file to retrieve again (also after a
-change to the retrieval code, which the hash does not cover).
+change to the retrieval code, which the hash does not cover). That needs the index: run `rge index` first.
 
 The committed calibration sheet has 60 items, and items 31-60 have no person's label yet. To label them:
 
 ```
 uv run python review/blind_sheet.py page         # the unlabelled items of review/human_label_blind.csv, one per screen with 1/0 buttons
 uv run python review/blind_sheet.py fill <csv>   # the page's CSV export into the empty cells of the blind copy
-uv run python review/blind_sheet.py merge        # the labels into review/judge_calibration.csv; one already there is never overwritten
+uv run python review/blind_sheet.py merge        # the labels and notes into review/judge_calibration.csv; one already there is never overwritten
 uv run python -m rge calibrate
 ```
 
@@ -179,11 +179,12 @@ kappa 0.95). Haiku's is 0.036-0.057 below (pass 87.9%, kappa 0.65): of the 55 an
 Haiku, Haiku calls 31 incorrect, 17 unfaithful and 7 both. Kappa on faithfulness is low for both (0.37, -0.02) because
 Opus marks 98.6% of answers faithful, so there is little left to agree on beyond the base rate. None of this says which
 judge is right; only the human sheet can.
-The correction: the parser used to drop a valid verdict when the reply also held braces that are not JSON, such as
-z_{u,c}, and counted it as a judge failure. That was 13 Sonnet and 14 Haiku replies here and 3 in the rubric v2 run below,
-all of them "faithful"; none of the Opus verdicts behind the results table was affected. The tables were rebuilt from the
-cached replies. One Haiku reply is still not JSON and counts as a failure. Two Haiku replies give a verdict and then
-correct it; the last one counts.
+The correction: the parser used to drop a valid verdict when the reply held anything else in braces, and counted it as a
+judge failure. In 13 Sonnet and 12 Haiku replies here, and 3 in the rubric v2 run below, that was text that is not JSON,
+such as z_{u,c} or {slot}. In 2 more Haiku replies it was a second verdict: the judge says unfaithful, then corrects
+itself, and the last verdict counts. All 30 now read "faithful"; none of the Opus verdicts behind the results table was
+affected. The tables were rebuilt from the cached replies. One Haiku reply is still not JSON and counts as a failure. A
+reply whose correction does not parse is a failure too, but no cached reply is like that.
 
 **Second LLM pass on the calibration sheet** (`review/assistant_check.csv`, 2026-10-10). Not a human check: Claude
 Opus 5.5 in an interactive session read the 30 items of `review/judge_calibration.csv` against the rubric, with the

@@ -139,7 +139,7 @@ def build(only_answerable: bool = False) -> None:
     idx = {c["id"]: n for n, c in enumerate(chunks())}
     for it in items:
         r = drafts[it["draft"]]
-        d = parse_json(r["text"]) if r["ok"] else None
+        d = parse_json(r["text"], "question") if r["ok"] else None
         evs, why = locate(it, d) if d else (None, "")
         it.update(reply=d, draft_batch=r.get("batch"), evidence=[e.model_dump() for e in evs or []],
                   drop=why or shape_problem(it["type"], d, evs) or ("" if r["ok"] else f"draft call {r['stop']}"))
@@ -169,7 +169,7 @@ def build(only_answerable: bool = False) -> None:
     verdict = run_batch(judge, "golden-check-judge-v1", est_out=600, use_cache=True)
     for it in live:
         if it["draft"] in verdict:
-            v = parse_json(verdict[it["draft"]]["text"]) if verdict[it["draft"]]["ok"] else None
+            v = parse_json(verdict[it["draft"]]["text"], "correct") if verdict[it["draft"]]["ok"] else None
             it["check_judge"] = v
             it["drop"] = "" if v and v.get("correct") is True else "re-answer judged inconsistent with gold" if v else "check judge unparseable"
             it["check_batches"] = [ans[it["draft"]].get("batch"), verdict[it["draft"]].get("batch")]

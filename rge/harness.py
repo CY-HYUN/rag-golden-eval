@@ -75,9 +75,9 @@ def abstained(text: str) -> bool:
     return text.strip().startswith(ABSTAIN)
 
 
-def verdict(reply: dict) -> dict | None:
-    """The judge's JSON object, or None (a judge failure) when the reply did not end normally or does not parse."""
-    return parse_json(reply["text"]) if reply["ok"] else None
+def verdict(reply: dict, key: str) -> dict | None:
+    """The judge's JSON object with `key`, or None (a judge failure) when the reply did not end normally or does not parse."""
+    return parse_json(reply["text"], key) if reply["ok"] else None
 
 
 # ---------------------------------------------------------------- metrics (pure functions; see selftest)
@@ -129,7 +129,7 @@ def generation_metrics(qs: list[Question], recs: dict[str, dict]) -> dict:
 
 
 def cell(v: float | None) -> str:
-    return "-" if v is None else f"{v:.3f}"
+    return "-" if v is None or math.isnan(v) else f"{v:.3f}"
 
 
 def cohen_kappa(a: list[bool], b: list[bool]) -> float:
@@ -139,6 +139,12 @@ def cohen_kappa(a: list[bool], b: list[bool]) -> float:
     pa, pb = sum(a) / n, sum(b) / n
     pe = pa * pb + (1 - pa) * (1 - pb)
     return float("nan") if pe == 1 else (po - pe) / (1 - pe)
+
+
+def kappa_text(a: list[bool], b: list[bool], accept: str = "") -> str:
+    """Kappa in a sentence, with the threshold it is held against only when there is a value to hold against it."""
+    k = cohen_kappa(a, b)
+    return "undefined, every label is the same" if math.isnan(k) else f"{k:.2f}{accept}"
 
 
 def ranking(gaa: dict[str, float]) -> str:
@@ -260,8 +266,8 @@ def score_run(qs, run, gens, judged, ret) -> dict[str, dict]:
         if rec["gen_ok"] and not rec["abstained"]:
             fr = judged[f"{run}__{q.id}__f"] if run != "R0" else None
             cr = judged[f"{run}__{q.id}__c"]
-            fv = verdict(fr) if fr else {"faithful": False}  # R0: no passages, see judge_all
-            cv = verdict(cr)
+            fv = verdict(fr, "faithful") if fr else {"faithful": False}  # R0: no passages, see judge_all
+            cv = verdict(cr, "correct")
             rec["faithful"] = fv.get("faithful") if fv else None
             rec["correct"] = cv.get("correct") if cv else None
             rec["judge_error"] = not isinstance(rec["faithful"], bool) or not isinstance(rec["correct"], bool)
@@ -363,7 +369,7 @@ def judge_sensitivity(models: list[str] = JUDGE_ALT) -> None:
               "| judge | verdict | n | exact match | Cohen's kappa | true (Opus) | true (this judge) | Opus true, this false | this true, Opus false |",
               "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
     for (model, kind), v in agree.items():
-        lines.append(f"| {short(model)} | {kind} | {v['n']} | {v['match']:.3f} | {v['kappa']:.3f} | {v['true_opus']:.3f} | "
+        lines.append(f"| {short(model)} | {kind} | {v['n']} | {v['match']:.3f} | {cell(v['kappa'])} | {v['true_opus']:.3f} | "
                      f"{v['true_alt']:.3f} | {v['only_opus']} | {v['only_alt']} |")
     lines += ["", "## Ranking of the rungs (GAA, R1 = mean of the three runs)", "",
               "| judge | order | best | R1 | R2 | R3 | R4 |", "|---|---|---|---:|---:|---:|---:|"]
@@ -404,7 +410,7 @@ def rejudge_faith() -> None:
         for qid, r in base[run].items():
             rec = dict(r)
             if r["gen_ok"] and not r["abstained"]:
-                v = verdict(judged[f"{run}__{qid}__f"]) or {}
+                v = verdict(judged[f"{run}__{qid}__f"], "faithful") or {}
                 rec["faithful"] = v.get("faithful") if isinstance(v.get("faithful"), bool) else None
                 rows.append({"run": run, "id": qid, "type": r["type"], "v1": r["faithful"], "v2": rec["faithful"],
                              "unsupported_v2": v.get("unsupported", "")})
@@ -432,8 +438,8 @@ def rejudge_faith() -> None:
               f"flipped to faithful {sum(x['v1'] is not True and x['v2'] is True for x in real)}; v2 parse failures "
               f"{len(rows) - len(real)} (counted as not faithful in the GAA columns, as judge failures are in v1).",
               "", f"Against the person on the calibration sheet (n = {len(cal)}, in-sample for v2): "
-              f"v1 agreement {sum(c[0] == c[2] for c in cal)}/{len(cal)}, kappa {cohen_kappa([c[0] for c in cal], h):.2f}; "
-              f"v2 agreement {sum(c[1] == c[2] for c in cal)}/{len(cal)}, kappa {cohen_kappa([c[1] for c in cal], h):.2f} (accept at >= 0.6).",
+              f"v1 agreement {sum(c[0] == c[2] for c in cal)}/{len(cal)}, kappa {kappa_text([c[0] for c in cal], h)}; "
+              f"v2 agreement {sum(c[1] == c[2] for c in cal)}/{len(cal)}, kappa {kappa_text([c[1] for c in cal], h, ' (accept at >= 0.6)')}.",
               "", "Spend: runs/<batch>/usage.json for the judge-faith-v2 batch (gitignored); total in the README."]
     path = RESULTS / "faithfulness_v2.md"  # the noise floor line comes from judge_noise_faith, a paid run: keep it
     old = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
@@ -456,7 +462,7 @@ def judge_noise_faith() -> None:
             for run in runs for qid, r in base[run].items() if r["gen_ok"] and not r["abstained"]}
     judged = run_batch(reqs, "judge-faith-v1-rep", est_out=600, use_cache=False)
     pairs = [(base[k.split("__")[0]][k.split("__")[1]]["faithful"] is True,
-              (verdict(v) or {}).get("faithful") is True) for k, v in judged.items()]
+              (verdict(v, "faithful") or {}).get("faithful") is True) for k, v in judged.items()]
     line = (f"Noise floor (v1 judged again, cache off, {len(pairs)} pairs): match {sum(a == b for a, b in pairs) / len(pairs):.3f}, "
             f"flipped to unfaithful {sum(a and not b for a, b in pairs)}, flipped to faithful {sum(b and not a for a, b in pairs)}.")
     with (RESULTS / "faithfulness_v2.md").open("a", encoding="utf-8", newline="\n") as f:
@@ -517,9 +523,7 @@ def calibrate() -> None:
             continue
         j, h = zip(*lab)
         agree = sum(a == b for a, b in lab) / len(lab)
-        kappa = cohen_kappa(list(j), list(h))
-        print(f"{name}: n={len(lab)} agreement {agree:.1%} kappa "
-              + ("undefined, every label is the same" if math.isnan(kappa) else f"{kappa:.2f} (accept at >= 0.6)"))
+        print(f"{name}: n={len(lab)} agreement {agree:.1%} kappa {kappa_text(list(j), list(h), ' (accept at >= 0.6)')}")
 
 
 # ---------------------------------------------------------------- report

@@ -1,4 +1,7 @@
-"""Write review/assistant_check.csv (second LLM pass, blind to judge columns) and compare it with the judge."""
+"""Write review/assistant_check.csv (second LLM pass, blind to judge columns) and compare it with the judge.
+
+    python review/assistant_check_compare.py .
+"""
 import csv
 import sys
 from pathlib import Path
@@ -24,7 +27,7 @@ NOTES = {
     6: "Evaluator given only as 'likely the Evaluator'; counted as stated",
     26: "same question as item 3 with different passages (Figure 2 text retrieved); all steps given",
 }
-rows = list(csv.DictReader((repo / "review" / "judge_calibration.csv").open(encoding="utf-8-sig")))
+rows = list(csv.DictReader((repo / "review" / "judge_calibration.csv").open(encoding="utf-8-sig")))[:30]  # the pass read items 1-30
 assert len(rows) == 30
 out = repo / "review" / "assistant_check.csv"
 with out.open("w", newline="", encoding="utf-8-sig") as f:

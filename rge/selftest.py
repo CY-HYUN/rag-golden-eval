@@ -1,17 +1,63 @@
 """Hand-computed checks of the metric code. Runs offline in a few seconds; every expected value is worked out in the
 comments, not computed by the code under test."""
+import contextlib
+import io
+import json
 import math
+import tempfile
+from pathlib import Path
+from unittest import mock
 
 from pydantic import ValidationError
 
-from .common import Evidence, Question, chunk_text, hits, load_golden, parse_json
-from .harness import (cohen_kappa, evidence_pieces, generation_metrics, paired_p, ranking, retrieval_metrics,
-                      retrieve_all, score_run, wilson)
-from .retrieve import rrf
+from . import harness
+from .common import Evidence, Question, chunk_text, hits, parse_json
+from .harness import (cell, cohen_kappa, evidence_pieces, generation_metrics, paired_p, ranking, rejudge_faith,
+                      retrieval_metrics, retrieve_all, score_run, wilson)
+from .retrieve import RUNGS, rrf
 
 
 def close(a, b):
     return math.isclose(a, b, abs_tol=1e-4)
+
+
+def reply(text, ok=True):
+    return {"text": text, "ok": ok, "stop": "end_turn" if ok else "max_tokens"}
+
+
+def check_files(q: Question) -> None:
+    """The two steps that read back a file they wrote, in a temporary folder: no model, no index, no corpus."""
+    cs = [{"id": "A#0", "paper_id": "A", "text": "x"}]
+    with tempfile.TemporaryDirectory() as d, mock.patch.multiple(harness, RESULTS=Path(d), chunks=lambda: cs), \
+            mock.patch.dict(RUNGS, {"R1": lambda question, k: [0]}, clear=True):
+        assert retrieve_all([q]) == {"R1": {"a": [0]}}
+        RUNGS["R1"] = None  # from here on the lists can only come from the file
+        assert retrieve_all([q]) == {"R1": {"a": [0]}}
+        for question, text in (("another?", "x"), ("?", "y")):
+            cs[0]["text"] = text
+            try:
+                retrieve_all([q.model_copy(update={"question": question})])
+                raise AssertionError("lists of another question or chunk reused")
+            except SystemExit as e:
+                assert "retrieval.json" in str(e)
+
+    # rubric v2 on one question that every run answered and v1 passed: R2's reply is cut off, so 5 of 6 stay faithful.
+    # The only label agrees with both rubrics (kappa 0/0), and the noise line of an earlier paid run is in the file
+    answered = {"id": "a", "type": "factoid", "answer": "A", "gen_ok": True, "abstained": False, "faithful": True, "correct": True,
+                "judge_error": False}
+    with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()), mock.patch.multiple(
+            harness, RESULTS=Path(d), REVIEW=Path(d), chunks=lambda: cs, load_golden=lambda: [q],
+            retrieve_all=lambda qs: {rung: {"a": [0]} for rung in ("R1", "R2", "R3", "R4")},
+            run_batch=lambda reqs, *a, **k: {c: reply('{"faithful": true}', ok=not c.startswith("R2")) for c in reqs}):
+        for run in harness.RUNS_PLAN[1:]:
+            (Path(d) / f"{run}.jsonl").write_text(json.dumps(answered) + "\n", encoding="utf-8")
+        (Path(d) / "judge_calibration.csv").write_text("run,qid,judge_faithful,human_faithful (1/0)\nR1a,a,1,1\n", encoding="utf-8")
+        md = Path(d) / "faithfulness_v2.md"
+        md.write_text("Noise floor (3 flips)\n", encoding="utf-8")
+        rejudge_faith()
+        out = md.read_text(encoding="utf-8")
+    assert "v2 faithful 5," in out and "v2 parse failures 1 " in out and "\nNoise floor (3 flips)\n" in out, out
+    assert out.count("agreement 1/1, kappa undefined, every label is the same") == 2 and "nan" not in out, out
 
 
 def run() -> None:
@@ -56,18 +102,20 @@ def run() -> None:
     g = generation_metrics([qs[0]], {"a": rec(True, True, None, None)})  # nothing answered: 0/0 is no number
     assert g["faithfulness"] is None and g["correctness"] is None and g["false_abstention"] == 1, g
 
-    # both verdicts say true, but the faithfulness reply was cut at the token limit: a judge failure, never a pass
-    reply = lambda text, ok=True: {"text": text, "ok": ok, "stop": "end_turn" if ok else "max_tokens"}
-    one = lambda ok: score_run([qs[0]], "R1a", {"R1a__a": reply("A")}, {"R1a__a__f": reply('{"faithful": true}', ok),
-                               "R1a__a__c": reply('{"correct": true}')}, {"R1": {"a": [0]}})["a"]
-    assert one(True)["pass"] and not one(True)["judge_error"]
-    assert not one(False)["pass"] and one(False)["judge_error"] and one(False)["faithful"] is None
+    # both verdicts say true, but one of the two replies was cut at the token limit: a judge failure, never a pass
+    one = lambda f_ok, c_ok: score_run([qs[0]], "R1a", {"R1a__a": reply("A")}, {"R1a__a__f": reply('{"faithful": true}', f_ok),
+                                       "R1a__a__c": reply('{"correct": true}', c_ok)}, {"R1": {"a": [0]}})["a"]
+    assert one(True, True)["pass"] and not one(True, True)["judge_error"]
+    for r, cut in ((one(False, True), "faithful"), (one(True, False), "correct")):
+        assert not r["pass"] and r["judge_error"] and r[cut] is None, r
 
     # po = 3/4, pe = .5*.25 + .5*.75 = .5, kappa = (.75 - .5) / .5 = .5
     assert close(cohen_kappa([True, True, False, False], [True, False, False, False]), 0.5)
     assert math.isnan(cohen_kappa([True, True], [True, True]))  # pe = 1: 0/0, not perfect agreement
+    assert cell(float("nan")) == cell(None) == "-" and cell(0.0) == "0.000"
     # passes of 140: R1 100, 101 and 102 (mean 101), R3 101
     assert ranking({"R1": (100 / 140 + 101 / 140 + 102 / 140) / 3, "R2": 95 / 140, "R3": 101 / 140, "R4": 83 / 140}) == "R1 = R3 > R2 > R4"
+    assert ranking({"R1": (95 / 140 + 96 / 140 + 97 / 140) / 3, "R3": 96 / 140}) == "R1 = R3"  # equal, but not as floats
     # Wilson, z = 1.96: 101/140 -> p = .7214, centre .7155, half-width .0735 -> (.6420, .7890);
     # 0/10 -> centre = half-width = .1387 -> (0, .2775)
     assert paired_p(0, 0) == paired_p(4, 4) == 1 and paired_p(0, 5) == paired_p(5, 0) == 2 / 32 and paired_p(1, 4) == 12 / 32
@@ -83,17 +131,16 @@ def run() -> None:
     assert len(ch) == 3 and ch[1]["text"].split()[0] == "w200" and ch[1]["text"].split()[-1] == "w449", ch[1]
     assert all(text[c["start"]:c["end"]] == c["text"] for c in ch) and ch[-1]["text"].split()[-1] == "w499"
 
-    assert parse_json('```json\n{"a": 1}\n```') == {"a": 1} and parse_json("no json") is None and parse_json("[1]") is None
-    assert parse_json('{"a": 1} for z_{u,c}') == parse_json('for z_{u,c}: {"a": 1}') == {"a": 1}  # braces that are not JSON
-    assert parse_json('{"a": 0} Actually, no: {"a": 1}') == {"a": 1} and parse_json('{"a": "x""}') is None
+    a = lambda text: parse_json(text, "a")
+    assert a('```json\n{"a": 1}\n```') == {"a": 1} and a("no json") is None and a("[1]") is None and a('{"b": 1}') is None
+    assert a('{"a": 1} for z_{u,c}') == a('for z_{u,c}: {"a": 1}') == {"a": 1}  # braces that are not JSON
+    assert a('{"a": 1} for x^{}') == a('{"a": 1} with {"lr": 0.1}') == {"a": 1}  # JSON, but not the object asked for
+    assert a('{"a": 0} Actually, no: {"a": 1}') == {"a": 1} and a('{"a": "x""}') is None
+    # withdrawn, and the correction cannot be read
+    assert a('{"a": 1} Actually, no: {"a": 0, "b": "x""}') is None and a("""{"a": 1} Actually, no: {'a': 0}""") is None
+    assert a('{"a": 1, "b": "it says \\"a\\": 0"}') == {"a": 1, "b": 'it says "a": 0'}  # quoted inside a string: one object
 
-    golden = load_golden()  # the committed top-10 lists serve the committed questions and no others
-    assert len(retrieve_all(golden)["R1"][golden[0].id]) == 10
-    try:
-        retrieve_all([golden[0].model_copy(update={"question": golden[1].question})] + golden[1:])
-        raise AssertionError("lists of another question reused")
-    except SystemExit as e:
-        assert "retrieval.json" in str(e)
+    check_files(qs[0])
     try:
         Question.model_validate({**q("z", "factoid").model_dump(), "extra": 1})
         raise AssertionError("unknown field accepted")

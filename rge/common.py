@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import time
 from functools import cache
 from pathlib import Path
@@ -183,15 +184,18 @@ def run_batch(reqs: dict[str, dict], tag: str, est_out: int, use_cache: bool) ->
     return {**out, **{k: {**v, "batch": bid} for k, v in got.items()}}
 
 
-def parse_json(text: str) -> dict | None:
-    """The last complete JSON object in a reply, or None. Code fences, prose and braces that are not JSON (z_{u,c})
-    may surround it. The last one, because a judge that corrects itself ends with the verdict it stands by. None is a
-    recorded failure, never a pass."""
-    found, at = None, text.find("{")
+def parse_json(text: str, key: str) -> dict | None:
+    """The last JSON object in a reply that holds `key`, or None. Code fences, prose, other JSON and braces that are not
+    JSON (z_{u,c}, x^{}) may surround it. The last one, because a judge that corrects itself ends with the verdict it
+    stands by; when `key` is written more often than it can be read, that correction may be the malformed one, so the
+    reply counts as unreadable. None is a recorded failure, never a pass."""
+    found, at = [], text.find("{")
     while at >= 0:
         try:
-            found, end = json.JSONDecoder().raw_decode(text, at)
+            d, end = json.JSONDecoder().raw_decode(text, at)
+            found += [d] if key in d else []
         except json.JSONDecodeError:
             end = at + 1
         at = text.find("{", end)
-    return found
+    written = re.findall(rf"""["'{{]\s*{key}["']?\s*:""", text)  # also {'key': and {key:, which are not JSON
+    return found[-1] if found and len(written) == len(found) else None

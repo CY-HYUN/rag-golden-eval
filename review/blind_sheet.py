@@ -48,7 +48,7 @@ def make(review: Path) -> int:
 
 
 def merge(review: Path) -> int:
-    """An empty cell leaves the sheet's label as it is, and a label already in the sheet is never overwritten."""
+    """An empty cell leaves the sheet's as it is, and a label or a note already in the sheet is never overwritten."""
     sheet = read(review / SHEET)
     blind = {r["item"]: r for r in read(review / BLIND)}
     if set(blind) != {r["item"] for r in sheet}:
@@ -68,6 +68,9 @@ def merge(review: Path) -> int:
                                  "to relabel, empty the sheet's cell first")
             r[v] = val or r[v]
             n += val != ""
+        if b["note"] and r["note"] not in ("", b["note"]):
+            raise SystemExit(f"item {r['item']} note: the sheet says {r['note']}, the blind copy {b['note']}; "
+                             "to change it, empty the sheet's cell first")
         r["note"] = b["note"] or r["note"]
     write(review / SHEET, sheet, list(sheet[0]))
     return n
@@ -150,15 +153,17 @@ def selftest() -> None:
         header = (d / BLIND).read_text(encoding="utf-8-sig").splitlines()[0]
         assert "judge" not in header, header  # the person never sees the judge's verdict
         b = read(d / BLIND)
-        b[0]["human_faithful"], b[0]["human_correct"] = "1", "0"
+        b[0]["human_faithful"], b[0]["human_correct"], b[0]["note"] = "1", "0", "n"
         write(d / BLIND, b, list(b[0]))
         assert merge(d) == 2
         s = read(d / SHEET)
         assert (s[0]["human_faithful (1/0)"], s[0]["human_correct (1/0)"], s[1]["human_correct (1/0)"]) == ("1", "0", "")
+        assert (s[0]["note"], s[1]["note"]) == ("n", "")
         assert [(r["judge_faithful"], r["judge_correct"]) for r in s] == [("1", "0"), ("0", "1")]  # judge columns untouched
         done = (d / SHEET).read_bytes()
         for change, why in (({"answer": "B"}, "answer differs"), ({"passages_shown": "P2"}, "passages_shown differs"),
-                            ({"human_correct": "1"}, "the sheet says 0")):
+                            ({"gold_answer": "G2"}, "gold_answer differs"), ({"human_correct": "1"}, "the sheet says 0"),
+                            ({"note": "n2"}, "the sheet says n")):
             write(d / BLIND, [{**b[0], **change}, b[1]], list(b[0]))
             try:
                 merge(d)
@@ -166,7 +171,7 @@ def selftest() -> None:
             except SystemExit as e:
                 assert why in str(e), e
             assert (d / SHEET).read_bytes() == done
-        write(d / BLIND, [{**b[0], "human_correct": ""}, b[1]], list(b[0]))
+        write(d / BLIND, [{**b[0], "human_correct": "", "note": ""}, b[1]], list(b[0]))
         assert merge(d) == 1 and (d / SHEET).read_bytes() == done  # an empty cell is skipped, it erases nothing
         b[1]["human_correct"] = "yes"
         write(d / BLIND, b, list(b[0]))
