@@ -197,5 +197,7 @@ def parse_json(text: str, key: str) -> dict | None:
         except json.JSONDecodeError:
             end = at + 1
         at = text.find("{", end)
-    written = re.findall(rf"""["'{{]\s*{key}["']?\s*:""", text)  # also {'key': and {key:, which are not JSON
+    # also {'key': and {key:, which are not JSON, and a key without its colon: {"key" or "key" false. The key named in prose
+    # ("key", x_{key}) is not a verdict
+    written = re.findall(rf"""\{{\s*["']{key}\b|["'{{]\s*{key}["']?\s*(?::|[Tt]rue\b|[Ff]alse\b)""", text)
     return found[-1] if found and len(written) == len(found) else None

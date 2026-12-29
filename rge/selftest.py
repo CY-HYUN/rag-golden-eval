@@ -138,6 +138,9 @@ def run() -> None:
     assert a('{"a": 0} Actually, no: {"a": 1}') == {"a": 1} and a('{"a": "x""}') is None
     # withdrawn, and the correction cannot be read
     assert a('{"a": 1} Actually, no: {"a": 0, "b": "x""}') is None and a("""{"a": 1} Actually, no: {'a': 0}""") is None
+    # the correction lost its colon, or stops at the key; the key named in prose or as a subscript corrects nothing
+    assert a('{"a": 1} then {"a" 0}') is a('{"a": 1} then {"a"') is a('{"a": true} then {"b": 1, "a" false}') is None
+    assert a('{"a": 1} I set "a" to 1 as x_{a} holds') == {"a": 1} and a('{"a": 1} then {"a" 0} so {"a": 0}') is None
     assert a('{"a": 1, "b": "it says \\"a\\": 0"}') == {"a": 1, "b": 'it says "a": 0'}  # quoted inside a string: one object
 
     check_files(qs[0])
