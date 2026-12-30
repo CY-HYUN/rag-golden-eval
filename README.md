@@ -4,6 +4,8 @@
 
 **Explore the results:** [every rung and every answer](https://cy-hyun.github.io/rag-golden-eval/), with the gold answer, its evidence quote and the judge's verdict per question. The page reads the committed `results/`; it calls no model.
 
+![Results page: grounded answer accuracy per retrieval rung, with the run-to-run noise band](docs/results-page.png)
+
 A question-answering system over recent arXiv papers, built eval-first: the golden set and the scorers came before
 the pipeline, and every retrieval rung is measured with the same harness, prompt, k and models.
 
