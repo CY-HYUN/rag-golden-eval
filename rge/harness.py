@@ -6,6 +6,7 @@ import csv
 import json
 import math
 import random
+import re
 import subprocess
 
 from .common import (EMB_MODEL, EMB_REV, GEN_MODEL, GOLDEN, JUDGE_MODEL, RERANK_MODEL, RERANK_REV, RESULTS, REVIEW,
@@ -513,8 +514,91 @@ def calibration_sheet(qs, ret=None, n: int = 30) -> None:
     print(f"wrote {path} (items {len(old) + 1}-{len(picked)})")
 
 
+ENRICH_STRATA = ("v1 unfaithful", "v2 unfaithful", "another judge unfaithful", "all faithful")  # first match wins
+ENRICH_TAKE = (99, 99, 13, 10)  # the first two strata whole, a sample of the others
+
+
+def read_sheet(path) -> list[dict]:
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def calibration_draw_enriched(seed: int = 20261217) -> list[dict]:
+    """Judged R1a-R4 answers to questions that are not on review/judge_calibration.csv in any run (runs repeat questions
+    and sometimes the whole answer, and rubric v2 was written from that sheet), stratified by what the judges said about
+    their faithfulness, so that a small sheet holds enough of the rare failures. weight = stratum size / items drawn
+    from it: how many answers of the population an item stands for."""
+    seen = {r["qid"] for r in read_sheet(REVIEW / "judge_calibration.csv")}
+    load = lambda name: map(json.loads, (RESULTS / name).read_text(encoding="utf-8").splitlines())
+    v2 = {(r["run"], r["id"]): r["v2"] for r in load("faithfulness_v2.jsonl")}
+    others = {(r["run"], r["id"]): r["sonnet"]["faithful"] is True and r["haiku"]["faithful"] is True
+              for r in load("judge_sensitivity.jsonl")}
+    pool = {s: [] for s in ENRICH_STRATA}
+    for run in RUNS_PLAN[1:]:
+        for r in load(f"{run}.jsonl"):
+            key = (run, r["id"])
+            if r["faithful"] is None or r["judge_error"] or r["id"] in seen:
+                continue
+            passed = (r["faithful"], v2[key] is True, others[key], False)
+            pool[ENRICH_STRATA[passed.index(False)]].append(r | {"run": run, "v2": v2[key]})
+    rng, picked = random.Random(seed), []
+    for (s, rows), take in zip(pool.items(), ENRICH_TAKE):
+        got = rng.sample(rows, min(take, len(rows)))
+        picked += [r | {"stratum": s, "weight": len(rows) / len(got)} for r in got]
+    rng.shuffle(picked)  # the order on the sheet must not tell the person which stratum an item is from
+    return picked
+
+
+EMAIL = re.compile(r"[\w.+{},-]+@(?:[\w-]+\.)+[A-Za-z]{2,}")  # paper authors' addresses, not copied into the sheet; IoU@0.3 stays
+
+
+def calibration_sheet_enriched() -> None:
+    """The stratified sheet, in a folder of its own so review/blind_sheet.py and its file names work on it unchanged."""
+    path = REVIEW / "enriched" / "judge_calibration.csv"
+    if path.exists():
+        raise SystemExit(f"{path} exists; delete it first so labels are never overwritten")
+    byq = {q.id: q for q in load_golden()}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["item", "run", "qid", "type", "question", "passages_shown", "answer", "gold_answer",
+                    "judge_faithful", "judge_correct", "human_faithful (1/0)", "human_correct (1/0)", "note",
+                    "judge_faithful_v2", "stratum", "weight"])
+        picked = calibration_draw_enriched()
+        for i, r in enumerate(picked, 1):
+            q = byq[r["id"]]
+            shown = EMAIL.sub("[e-mail]", passages(r["retrieved"][:TOP_K_GEN]))
+            w.writerow([f"e{i:02d}", r["run"], q.id, q.type, q.question, shown, r["answer"],
+                        q.gold_answer, int(r["faithful"]), int(r["correct"]), "", "", "", int(r["v2"] is True),
+                        r["stratum"], r["weight"]])
+    print(f"wrote {path} ({len(picked)} items)")
+
+
+def weighted_agreement(rows: list[tuple[float, bool, bool]]) -> float:
+    """Share of the population on which judge and person agree, from (weight, judge, person) rows of a stratified sheet."""
+    return sum(w for w, j, h in rows if j == h) / sum(w for w, _, _ in rows)
+
+
+def calibrate_enriched() -> None:
+    """Every share is reweighted to the population; plain ones would be wrong, because failures are over-sampled here."""
+    rows = read_sheet(REVIEW / "enriched" / "judge_calibration.csv")
+    human = lambda r, name: r[f"human_{name} (1/0)"].strip()
+    done = sum(human(r, "faithful") in ("0", "1") and human(r, "correct") in ("0", "1") for r in rows)
+    if done < len(rows):  # a weight counts the whole stratum, so a partly labelled sheet gives a wrong number
+        raise SystemExit(f"{done} of {len(rows)} items have both labels; label them all first")
+    for col, name, title in (("judge_faithful", "faithful", "faithfulness rubric v1"),
+                             ("judge_faithful_v2", "faithful", "faithfulness rubric v2"), ("judge_correct", "correct", "correctness")):
+        cells = [(r["stratum"], float(r["weight"]), r[col] == "1", human(r, name) == "1") for r in rows]
+        parts = [f"{s} {sum(j == h for t, _, j, h in cells if t == s)}/{sum(t == s for t, *_ in cells)}" for s in ENRICH_STRATA]
+        bad = [c[1:] for c in cells if not c[3]]
+        print(f"{title}: reweighted agreement {weighted_agreement([c[1:] for c in cells]):.1%}; the judge catches "
+              f"{f'{weighted_agreement(bad):.1%}' if bad else '-'} of what the person fails (reweighted); by group: {', '.join(parts)}")
+    flips = [human(r, "faithful") == "0" for r in rows if r["stratum"] == ENRICH_STRATA[1]]
+    print(f"v2 against v1: the person sides with v2 on {sum(flips)} of the {len(flips)} answers the two rubrics judge differently")
+
+
 def calibrate() -> None:
-    rows = list(csv.DictReader((REVIEW / "judge_calibration.csv").open(encoding="utf-8-sig")))
+    rows = read_sheet(REVIEW / "judge_calibration.csv")
     for name in ("faithful", "correct"):
         lab = [(r[f"judge_{name}"] == "1", r[f"human_{name} (1/0)"].strip() == "1") for r in rows
                if r[f"human_{name} (1/0)"].strip() in ("0", "1")]

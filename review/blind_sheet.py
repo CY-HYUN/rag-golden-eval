@@ -5,6 +5,7 @@
     python review/blind_sheet.py page [out.html]   # one item per screen with 1/0 buttons, for the unlabelled rows
     python review/blind_sheet.py fill <labels.csv> # the page's export into the blind copy's empty cells
     python review/blind_sheet.py --selftest
+Add --enriched to any of the first four to work on the stratified sheet in review/enriched/ (`rge calibration-enrich`).
 
 Label each row by the judge's own rubric (rge/harness.py, FAITH_SYSTEM and CORRECT_SYSTEM, v1):
   human_faithful 1 = every factual claim in `answer` is stated in, or follows directly from, `passages_shown`.
@@ -200,6 +201,9 @@ def selftest() -> None:
 
 
 if __name__ == "__main__":
+    if "--enriched" in sys.argv:
+        sys.argv.remove("--enriched")
+        REVIEW /= "enriched"
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "make":
         print(f"wrote {REVIEW / BLIND}: {make(REVIEW)} rows, judge columns left out")

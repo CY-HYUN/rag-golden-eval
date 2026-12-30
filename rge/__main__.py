@@ -13,6 +13,8 @@
     evidence    how often reranking pushed the gold evidence out of the top 5 (no API calls)
     calibrate   agreement and Cohen's kappa of the judge against review/judge_calibration.csv
     calibration-grow N  append items to review/judge_calibration.csv until it holds N (same seeded draw)
+    calibration-enrich  write review/enriched/judge_calibration.csv: new questions, rich in answers a judge failed
+    calibrate-enriched  rubric v1 and v2 against the person on that sheet, reweighted to the population
     selftest    metric functions on hand-computed examples
 """
 import sys
@@ -60,6 +62,12 @@ def main() -> int:
         from .common import load_golden
         from .harness import calibration_sheet
         calibration_sheet(load_golden(), n=int(sys.argv[2]))
+    elif cmd == "calibration-enrich":
+        from .harness import calibration_sheet_enriched
+        calibration_sheet_enriched()
+    elif cmd == "calibrate-enriched":
+        from .harness import calibrate_enriched
+        calibrate_enriched()
     elif cmd == "selftest":
         from .selftest import run
         run()

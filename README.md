@@ -116,6 +116,27 @@ rm review/human_label_blind.csv
 uv run python review/blind_sheet.py make         # the sheet's items without the judge's verdicts
 ```
 
+A second sheet, `review/enriched/`, is drawn for the failures (`rge calibration-enrich`, 2026-12-30; no labels yet). It
+leaves out every question of the first sheet, whichever run answered it, because runs repeat questions and sometimes
+whole answers, and rubric v2 was written from that sheet. That leaves 343 judged answers of R1a-R4, of which the v1
+judge failed 1, so a random draw would hold almost none. They are split by what the judges said about their
+faithfulness, and the first two groups are taken whole:
+
+| group (first match wins) | answers | on the sheet | weight |
+|---|---:|---:|---:|
+| the v1 judge says unfaithful | 1 | 1 | 1.0 |
+| rubric v2 says unfaithful, v1 does not | 7 | 7 | 1.0 |
+| Sonnet or Haiku says unfaithful, neither rubric does | 30 | 13 | 2.3 |
+| every judge says faithful | 305 | 10 | 30.5 |
+
+Label it with the `page`, `fill` and `merge` commands above plus `--enriched`, then run `uv run python -m rge
+calibrate-enriched`. It prints agreement per group and reweighted to the 343. With a weight of 30.5, one label in the
+last group moves the reweighted number by 8.9 points, so it is a rough figure. The comparison of the two rubrics does
+not depend on the weights: they disagree on the 7 answers of the second group only, each from a different question.
+
+Rule set before any label: v2 replaces v1 if the person sides with v2 on at least 6 of those 7 (a coin would do that
+6% of the time). Do not run `calibration-grow` after this draw: the first sheet would take questions this one holds.
+
 ## Results
 
 Measured 2026-10-08 on golden_set_v1 (SHA-256 `39f24b7f…`, N = 140, 119 answerable, 21 unanswerable), code at
@@ -291,7 +312,7 @@ repeat $2.68: generation $1.05, judge $1.63), from each batch's `usage` fields.
 
 ## Next steps
 
-1. Label a fresh sample the v2 rubric was not written from, to test v2 out of sample before it replaces v1; a person
+1. Label the 31 items of `review/enriched/`, to test the v2 rubric out of sample before it replaces v1; a person
    labels the golden-set check `review/human_check.csv`, and a
    golden_set_v2 if any question is dropped (v1 and v2 numbers never share a table).
 2. Dev-slice questions (about 30) to tune k, fusion depth and the prompt, without touching the golden set.

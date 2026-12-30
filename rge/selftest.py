@@ -60,6 +60,64 @@ def check_files(q: Question) -> None:
     assert out.count("agreement 1/1, kappa undefined, every label is the same") == 2 and "nan" not in out, out
 
 
+def check_enriched() -> None:
+    """The draw stratified by the judges' verdicts, on ten made-up items: no model, no index, no corpus."""
+    opus_no, v2_no, haiku_no, sonnet_no, failed, labelled = "a", "b", "c", "k", "j", "i"
+    ids = "abcdefghijk"
+    with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()), mock.patch.multiple(
+            harness, RESULTS=Path(d), REVIEW=Path(d), passages=lambda ids: "IoU@0.3 by {a,b}@x.org", ENRICH_TAKE=(5, 5, 5, 2),
+            load_golden=lambda: [Question(id=i, type="unanswerable", question="?", gold_answer="g", evidence=[],
+                                          source_papers=["A"], machine_check="test") for i in ids]):
+        jsonl = lambda name, rows: (Path(d) / name).write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        for run in harness.RUNS_PLAN[1:]:
+            jsonl(f"{run}.jsonl", [{"id": i, "type": "unanswerable", "answer": "A", "retrieved": [0], "judge_error": i == failed,
+                                    "faithful": None if i == failed else i != opus_no, "correct": None if i == failed else True}
+                                   for i in ids if run == "R2"])
+        jsonl("faithfulness_v2.jsonl", [{"run": "R2", "id": i, "v2": i not in (opus_no, v2_no)} for i in ids])
+        jsonl("judge_sensitivity.jsonl", [{"run": "R2", "id": i, "sonnet": {"faithful": i != sonnet_no}, "haiku": {"faithful": i != haiku_no}}
+                                          for i in ids])
+        (Path(d) / "judge_calibration.csv").write_text(f"run,qid\nR1a,{labelled}\n", encoding="utf-8")
+        # i's question is on the first sheet (from another run) and j has no verdict: a and b sit alone in their strata,
+        # c and k share one, d to h (5) agree everywhere and 2 of them are drawn
+        rows = harness.calibration_draw_enriched()
+        by = {r["id"]: (r["stratum"], r["weight"]) for r in rows}
+        assert by.pop("a") == ("v1 unfaithful", 1) and by.pop("b") == ("v2 unfaithful", 1), by
+        assert by.pop("c") == by.pop("k") == ("another judge unfaithful", 1) and len(by) == 2 and set(by) <= set("defgh"), by
+        assert set(by.values()) == {("all faithful", 2.5)}, by
+        assert [r["id"] for r in rows] == [r["id"] for r in harness.calibration_draw_enriched()]
+        grouped = lambda seq: len([1 for x, y in zip(seq, seq[1:]) if x != y]) == len(set(seq)) - 1
+        assert not grouped([r["stratum"] for r in rows]), rows  # the order must not give the stratum away
+        harness.calibration_sheet_enriched()
+        sheet = Path(d) / "enriched" / "judge_calibration.csv"
+        got = harness.read_sheet(sheet)
+        assert [r["qid"] for r in got] == [r["id"] for r in rows] and {r["qid"]: r["judge_faithful"] for r in got}["a"] == "0", got
+        assert {r["passages_shown"] for r in got} == {"IoU@0.3 by [e-mail]"}, got
+        try:
+            harness.calibration_sheet_enriched()
+            raise AssertionError("existing sheet overwritten")
+        except SystemExit as e:
+            assert "exists" in str(e)
+        # the person fails a, b and one of the two of weight 2.5 on faithfulness, and a on correctness (the judge passed it)
+        heavy = min(set(by))
+        for unlabelled, why in ((6, "0 of 6"), (1, "5 of 6"), (0, "")):
+            text = [list(got[0])] + [[*r.values()][:10] + (["", ""] if n < unlabelled else
+                    [int(r["qid"] not in ("a", "b", heavy)), int(r["qid"] != "a")]) + [*r.values()][12:] for n, r in enumerate(got)]
+            sheet.write_text("\n".join(",".join(map(str, r)) for r in text), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                try:
+                    harness.calibrate_enriched()
+                    assert not why, "partly labelled sheet scored"
+                except SystemExit as e:
+                    assert why and why in str(e), e
+        v1, v2, correct, flips = printed.getvalue().splitlines()
+        # population 1 + 1 + 2 + 5 = 9. v1 is wrong on b and the heavy one (3.5), v2 on the heavy one (2.5), of 4.5 failed
+        assert "agreement 61.1%" in v1 and "v2 unfaithful 0/1" in v1 and "catches 22.2%" in v1, v1
+        assert "agreement 72.2%" in v2 and "all faithful 1/2" in v2 and "catches 44.4%" in v2, v2
+        assert "agreement 88.9%" in correct and "1 of the 1" in flips, (correct, flips)
+    # weights 1, 1 and 8; the judge is right on the first and the last: 9 of 10, not 2 of 3
+    assert close(harness.weighted_agreement([(1, True, True), (1, True, False), (8, False, False)]), 0.9)
+
+
 def run() -> None:
     # four chunks: A[0,100) A[80,180) B[0,100) A[300,400)
     cs = [{"paper_id": "A", "start": 0, "end": 100}, {"paper_id": "A", "start": 80, "end": 180},
@@ -144,6 +202,7 @@ def run() -> None:
     assert a('{"a": 1, "b": "it says \\"a\\": 0"}') == {"a": 1, "b": 'it says "a": 0'}  # quoted inside a string: one object
 
     check_files(qs[0])
+    check_enriched()
     try:
         Question.model_validate({**q("z", "factoid").model_dump(), "extra": 1})
         raise AssertionError("unknown field accepted")
